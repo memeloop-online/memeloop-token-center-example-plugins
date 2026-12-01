@@ -47,7 +47,7 @@ jobs:
           wasm-tools validate --features component-model dist/codex-expiring-reset/plugin.wasm
           wasm-tools component wit dist/codex-expiring-reset/plugin.wasm > "$RUNNER_TEMP/planner.wit"
           if grep -Eq '^[[:space:]]*import ' "$RUNNER_TEMP/planner.wit"; then exit 1; fi
-          grep -F 'memeloop:background-actions/planner@0.1.0' "$RUNNER_TEMP/planner.wit"
+          grep -E '^[[:space:]]*export memeloop:background-actions/planner@0[.]1[.]0;' "$RUNNER_TEMP/planner.wit"
           cp plugin-sources/codex-expiring-reset/plugin.json plugin-sources/codex-expiring-reset/README.md LICENSE dist/codex-expiring-reset/
           mkdir -p dist/codex-expiring-reset/ui
           cp plugin-sources/codex-expiring-reset/ui/codex-expiring-reset.mjs dist/codex-expiring-reset/ui/
