@@ -1,5 +1,5 @@
 const PLUGIN_ID = 'mtc-health-intelligence';
-const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2'];
+const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0'];
 const COMPONENT_ID = 'health-intelligence';
 const ENDPOINT_ID = 'health-intelligence';
 const TICK_INTERVAL_MS = 30 * 1000;
@@ -127,8 +127,8 @@ const COLUMN_LABELS = {
 const DATE_COLUMNS = new Set(['checkedAt']);
 const METRICS = {
   iq: { unit: 'IQ', direction: 'higher', precision: 2 },
-  softwareIq: { unit: 'IQ', direction: 'higher', precision: 2 },
-  visualIq: { unit: 'IQ', direction: 'higher', precision: 2 },
+  softwareIq: { unit: 'IQ', direction: 'higher', precision: 2, min: -1000, max: 1000 },
+  visualIq: { unit: 'IQ', direction: 'higher', precision: 2, min: -1000, max: 1000 },
   passRate: { unit: '%', direction: 'higher', precision: 1 },
   passAt4: { unit: '%', direction: 'higher', precision: 1 },
   confidenceHalfWidth: { unit: '%', precision: 1 },
@@ -151,7 +151,7 @@ export function rankedRows(source, field) {
   const metadata = metric(field);
   if (!metadata) return [];
   return sourceRows(source).filter(row => typeof row?.[field] === 'number' && Number.isFinite(row[field])
-    && row[field] >= 0 && (metadata.unit !== '%' || row[field] <= 1))
+    && row[field] >= (metadata.min ?? 0) && row[field] <= (metadata.max ?? (metadata.unit === '%' ? 1 : Infinity)))
     .sort((a, b) => (metadata.direction === 'lower' ? a[field] - b[field] : b[field] - a[field])
       || String(a.key ?? rankingLabel(a)).localeCompare(String(b.key ?? rankingLabel(b))));
 }
@@ -216,33 +216,35 @@ export function metricTooltip(unit, labelFor, timeSeries = false) {
   };
 }
 
-export function comparisonOption(source, field, title, { color, compact = false, detailFor } = {}) {
+export function comparisonOption(source, field, title, { compact = false, detailFor } = {}) {
   const metadata = metric(field);
   if (!metadata) return null;
   const { unit, precision } = metadata;
   const rows = rankedRows(source, field).slice(0, 12);
   const percent = unit === '%';
+  const minimum = Math.min(0, ...rows.map(row => row[field]));
+  const maximum = Math.max(0, ...rows.map(row => row[field]));
   const valueLabel = new Intl.NumberFormat('en', { maximumFractionDigits: precision });
   const statusColor = { operational: '#27845e', degraded: '#b77a19', error: '#c34e4e', unknown: '#7b8593' };
   return {
     animation: false, aria: { enabled: true },
-    tooltip: metricTooltip(unit, item => {
+    tooltip: { ...metricTooltip(unit, item => {
       const row = rows[item.dataIndex];
       return row ? [row.name || row.model || row.key, row.effort, row.harness, row.config, detailFor?.(row)].filter(Boolean).join('\n') : item.name;
-    }),
+    }), triggerOn: 'mousemove|click' },
     grid: { left: 6, right: 44, top: 26, bottom: 8, containLabel: true },
-    xAxis: { type: 'value', min: 0, name: unit, nameLocation: 'middle', nameGap: 18,
-      position: 'top', splitNumber: compact ? 2 : 4, ...(percent ? { max: 100 } : {}), axisLabel: {
+    xAxis: { type: 'value', min: minimum, name: unit, nameLocation: 'middle', nameGap: 18,
+      position: 'top', splitNumber: compact ? 2 : 4, ...(percent ? { max: 100 } : minimum < 0 && maximum === 0 ? { max: 0 } : {}), axisLabel: {
         hideOverlap: true, formatter: value => percent ? `${value}%`
           : unit === 'ms' && Math.abs(value) >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value),
       } },
     yAxis: { type: 'category', inverse: true, data: rows.map(rankingLabel),
       axisLabel: { width: compact ? 78 : 135, overflow: 'truncate', fontSize: 11 } },
-    series: [{ type: 'bar', name: title, barMaxWidth: 16, itemStyle: { color, borderRadius: [0, 3, 3, 0] },
+    series: [{ type: 'bar', name: title, barMaxWidth: 16, itemStyle: { borderRadius: [0, 3, 3, 0] },
       data: rows.map(row => source.id === 'aixhan' ? { value: row[field],
         itemStyle: { color: statusColor[row.status] || statusColor.unknown } }
         : percent ? row[field] * 100 : row[field]),
-      label: { show: true, position: 'right', fontSize: 10,
+      label: { show: true, position: minimum < 0 ? 'inside' : 'right', fontSize: 10,
         formatter: item => valueLabel.format(item.value) + (percent ? '%' : '') } }],
   };
 }
@@ -288,8 +290,8 @@ export function activateOperatorUi(host) {
       gap: tokens.spacingVerticalL,
     },
     section: { display: 'grid', gap: tokens.spacingVerticalS, minWidth: 0 },
-    metricControl: { display: 'grid', gap: tokens.spacingVerticalXXS, justifyItems: 'start', minWidth: 0,
-      '@media (max-width: 480px)': { justifyItems: 'stretch' } },
+    metricControl: { display: 'grid', gap: tokens.spacingVerticalXXS, justifyItems: 'start', minWidth: 0 },
+    metricLabel: { '@container (max-width: 480px)': { width: '100%' } },
     header: {
       display: 'flex',
       alignItems: 'center',
@@ -319,6 +321,7 @@ export function activateOperatorUi(host) {
       padding: tokens.spacingHorizontalL,
       minWidth: 0,
       overflowWrap: 'anywhere',
+      containerType: 'inline-size',
       border: `1px solid ${tokens.colorNeutralStroke2}`,
       borderRadius: tokens.borderRadiusLarge,
       backgroundColor: tokens.colorNeutralBackground1,
@@ -341,7 +344,7 @@ export function activateOperatorUi(host) {
     value: { margin: 0, overflowWrap: 'anywhere' },
     chart: { width: '100%', minWidth: 0 },
     select: { maxWidth: '100%', minWidth: 0, padding: '8px', color: tokens.colorNeutralForeground1, backgroundColor: tokens.colorNeutralBackground1,
-      '@media (max-width: 480px)': { display: 'block', width: '100%', marginBlockStart: tokens.spacingVerticalXXS } },
+      '@container (max-width: 480px)': { display: 'block', width: '100%', marginBlockStart: tokens.spacingVerticalXXS } },
 
     center: {
       display: 'flex',
@@ -506,7 +509,7 @@ export function activateOperatorUi(host) {
       const hasHistory = source.id === 'aixhan' && rows.some(row => row.sample0At);
       return h('div', { className: styles.chart },
         h('div', { className: styles.metricControl },
-          choices.length > 1 ? h('label', null, lang === 'zh' ? '图表指标 ' : 'Chart metric ',
+          choices.length > 1 ? h('label', { className: styles.metricLabel }, lang === 'zh' ? '图表指标 ' : 'Chart metric ',
             h(Select || 'select', { className: styles.select, value: field,
               onChange: event => setMetrics(value => ({ ...value, [source.id]: event.target.value })),
               'aria-label': `${source.label} ${lang === 'zh' ? '图表指标' : 'chart metric'}` },
@@ -524,10 +527,10 @@ export function activateOperatorUi(host) {
           yAxis: { type: 'value', minInterval: 1, name: lang === 'zh' ? '提供方数' : 'Providers' },
           series: [{ type: 'bar', data: ['operational', 'degraded', 'error', 'unknown'].map(value => rows.filter(row =>
             (['operational','degraded','error'].includes(row.status) ? row.status : 'unknown') === value).length) }],
-        }, label, 220) : count ? chart(comparisonOption(source, field, label, { color: tokens.colorBrandBackground, compact: props.compact, detailFor }), label, Math.max(180, count * 38 + 58))
+        }, label, 220) : count ? chart(comparisonOption(source, field, label, { compact: props.compact, detailFor }), label, Math.max(180, count * 38 + 58))
           : h(Caption1, null, text(STRINGS.noMetric)),
         hasHistory ? h('div', null,
-          h('label', null, text(STRINGS.history), ' ',
+          h('label', { className: styles.metricLabel }, text(STRINGS.history), ' ',
             h(Select || 'select', { className: styles.select, value: selected.key, onChange: event => setHealthKey(event.target.value),
               'aria-label': lang === 'zh' ? '选择探测提供方' : 'Select checked provider' },
               rows.map(row => h('option', { key: row.key, value: row.key }, row.name || row.key)))),

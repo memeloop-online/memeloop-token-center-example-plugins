@@ -21,6 +21,8 @@ describe('FrontierPhysics audited board', () => {
     ['partial board', html.replace('33 configurations', '34 configurations')],
     ['duplicate configuration', html.replace('Synthetic model 01', 'Synthetic model 00')],
     ['changed unit', html.replace('pass rates in percent', 'pass rates')],
+    ['leading zero in audit day', html.replace('7 September', '07 September')],
+    ['misplaced interval', html.replace('± <!-- -->2.3', '2.3')],
     ['invalid date', html.replace('7 September', '31 September')],
     ['nonleaderboard HTML', '<html><body>Log in</body></html>'],
   ])('fails closed on %s', (_, payload) => {

@@ -50,7 +50,7 @@ export function normalizeFrontierPhysics(payload: unknown): { sourceUpdatedAt: s
   const expected = count(required(title[1]));
   const scheduledRuns = count(required(title[2]));
   const taskCount = count(field(figure, 'averaged over the <!-- -->', '<!-- --> tasks'));
-  const audit = required(/^([0-9]{1,2}) ([A-Za-z]+) ([0-9]{4})$/.exec(field(figure, 'Audited <!-- -->', '<!-- -->. Overall')));
+  const audit = required(/^([1-9][0-9]?) ([A-Za-z]+) ([0-9]{4})$/.exec(field(figure, 'Audited <!-- -->', '<!-- -->. Overall')));
   const month = MONTHS.indexOf(required(audit[2])) + 1;
   const day = required(audit[1]).padStart(2, '0');
   const sourceUpdatedAt = `${audit[3]}-${String(month).padStart(2, '0')}-${day}T00:00:00.000Z`;
@@ -61,9 +61,10 @@ export function normalizeFrontierPhysics(payload: unknown): { sourceUpdatedAt: s
   const rows = figure.split(ROW).slice(1).map(row => {
     const model = label(field(row, '<span class="nm">', '</span>'));
     const harness = label(field(row, '<span class="sr-only">, <!-- -->', '</span>'));
-    const score = row.slice(row.indexOf('<span class="lb-v" role="cell">'));
-    const passRate = percent(field(score, '<span class="lb-v" role="cell">', '<span'));
-    const confidenceHalfWidth = percent(field(score, '± <!-- -->', '</span>'));
+    const score = field(row, '<span class="lb-v" role="cell">', '</span></span>');
+    const cells = required(/^([0-9.]+)<span class="sr-only"> <!-- -->± <!-- -->([0-9.]+)$/.exec(score));
+    const passRate = percent(required(cells[1]));
+    const confidenceHalfWidth = percent(required(cells[2]));
     const key = JSON.stringify([model, harness]);
     // JSON quotes and escapes are unambiguous; the generic row key budget is 180.
     if (key.length > 180) throw new InvalidPayloadError();

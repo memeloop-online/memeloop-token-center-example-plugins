@@ -24,7 +24,7 @@ impl memeloop::token_center::host::Host for State {
         assert!(body.is_empty());
         let headers: Value = serde_json::from_str(&headers).unwrap();
         assert_eq!(headers.as_object().unwrap().len(), 2);
-        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.3.2 (public-readonly)");
+        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.4.0 (public-readonly)");
         let config: Value = serde_json::from_str(include_str!("../../component/sources.json")).unwrap();
         let source = config["sources"].as_array().unwrap().iter()
             .find(|s| s["endpoint"] == url || s["robotsUrl"] == url).expect("exact approved URL");
@@ -72,6 +72,16 @@ impl memeloop::token_center::host::Host for State {
         if !robots && source["source"] == "codexradar" && self.mode == "partial_json" { bytes = b"not-json".to_vec(); }
         if !robots && source["source"] == "codexradar" && self.mode == "partial_shape" { bytes = b"{}".to_vec(); }
         if frontier && !robots && self.mode == "html" { bytes = b"<html>Invalid board</html>".to_vec(); }
+        if frontier && !robots {
+            let change = match self.mode {
+                "frontier_date" => Some(("7 September", "07 September")),
+                "frontier_interval" => Some(("± <!-- -->2.3", "2.3")),
+                _ => None,
+            };
+            if let Some((old, new)) = change {
+                bytes = String::from_utf8(bytes).unwrap().replacen(old, new, 1).into_bytes();
+            }
+        }
         let content_length = bytes.len();
         if method == "HEAD" { bytes.clear(); }
         assert!(bytes.len() <= BODY_LIMIT, "same host response body cap");
@@ -147,7 +157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut snapshots = Vec::new();
     let manifest: Value = serde_json::from_str(include_str!("../../plugin.json"))?;
     assert_eq!(manifest["contributions"]["service_data"][0]["timeout_millis"], TIMEOUT.as_millis() as u64);
-    for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "best_after_24", "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "frontier_content", "robots_denied_one", "body_cap"] {
+    for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "best_after_24", "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "frontier_content", "frontier_date", "frontier_interval", "robots_denied_one", "body_cap"] {
         println!("bounded component scenario: {mode}");
         let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
         let guest = bindings.memeloop_token_center_service_data_v1();
@@ -180,8 +190,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if mode == "best_after_24" { assert_eq!(snapshot["sources"][0]["rows"][0]["model"], "last-best"); }
-        if mode == "frontier_content" {
-            assert_eq!(snapshot["sources"][3]["error"], "content_type");
+        if mode.starts_with("frontier_") {
+            assert_eq!(snapshot["sources"][3]["error"], if mode == "frontier_content" { "content_type" } else { "invalid_payload" });
+            assert!(snapshot["sources"][3]["rows"].as_array().unwrap().is_empty());
         }
         if mode == "fixture" {
             let physics = &snapshot["sources"][3];

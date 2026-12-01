@@ -159,6 +159,9 @@ describe('signed operator UI module', () => {
     const cost = module.comparisonOption({ rows: [{ model: 'm', averageCostUsd: 4.429117203539823 }] }, 'averageCostUsd', 'USD');
     expect(cost.series[0].data[0]).toBe(4.429117203539823);
     expect(cost.series[0].label.formatter({ value: 4.429117203539823 })).toBe('4.4291');
+    const negative = module.comparisonOption({ rows: [{ model: 'm', visualIq: -6.5 }] }, 'visualIq', 'Visual IQ');
+    expect(negative.series[0].data).toEqual([-6.5]);
+    expect(negative.xAxis).toMatchObject({ min: -6.5, max: 0 });
     const latency = module.comparisonOption({ rows: [] }, 'latencyMs', 'ms');
     expect(latency.xAxis.axisLabel.formatter(2000)).toBe('2k');
     const history = module.historyOption({ sample0At: '2026-11-04T20:29:00Z', sample0LatencyMs: null,

@@ -52,9 +52,10 @@ pub fn read(input: &str) -> Result<(Option<String>, Vec<Value>), String> {
     for row in figure.split("<div class=\"lb-c\" role=\"row\"").skip(1) {
         let model = label(between(row, "<span class=\"nm\">", "</span>")?)?;
         let harness = label(between(row, "<span class=\"sr-only\">, <!-- -->", "</span>")?)?;
-        let (_, score) = row.split_once("<span class=\"lb-v\" role=\"cell\">").ok_or(INVALID)?;
-        let pass_rate = percentage(score.split_once("<span").ok_or(INVALID)?.0)?;
-        let confidence = percentage(between(score, "± <!-- -->", "</span>")?)?;
+        let score = between(row, "<span class=\"lb-v\" role=\"cell\">", "</span></span>")?;
+        let (pass_rate, confidence) = score.split_once("<span class=\"sr-only\"> <!-- -->± <!-- -->").ok_or(INVALID)?;
+        let pass_rate = percentage(pass_rate)?;
+        let confidence = percentage(confidence)?;
         let row_key = key(&model, &harness);
         if rows.len() >= expected || row_key.len() > 180 || !keys.insert(row_key.clone()) { return Err(INVALID.into()); }
         rows.push(json!({"key":row_key,"model":model,"harness":harness,"passRate":pass_rate,
