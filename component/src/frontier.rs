@@ -69,19 +69,23 @@ pub fn read(input: &str) -> Result<(Option<String>, Vec<Value>), String> {
 pub fn valid(rows: &[Value], updated: Option<&str>) -> bool {
     if rows.is_empty() || rows.len() > ROW_LIMIT || !updated.is_some_and(|day| day.ends_with("T00:00:00.000Z")) { return false; }
     let mut keys = BTreeSet::new();
+    let mut reference = None;
+    let mut previous = None;
     for row in rows {
-        let Some(model) = row["model"].as_str().filter(|s| valid_label(s)) else { return false; };
-        let Some(harness) = row["harness"].as_str().filter(|s| valid_label(s)) else { return false; };
-        let Some(row_key) = row["key"].as_str().filter(|s| s.len() <= 180 && *s == key(model, harness)) else { return false; };
-        if !keys.insert(row_key) || !row.as_object().is_some_and(|map| map.len() == 7) { return false; }
-        for field in ["passRate", "confidenceHalfWidth"] {
-            if !row[field].as_f64().is_some_and(|v| (0.0..=1.0).contains(&v)) { return false; }
-        }
-        let Some(scheduled) = row["scheduledRuns"].as_u64().filter(|n| (1..=99999).contains(n)) else { return false; };
-        if !row["taskCount"].as_u64().is_some_and(|n| (1..=scheduled).contains(&n))
-            || row["scheduledRuns"] != rows[0]["scheduledRuns"] || row["taskCount"] != rows[0]["taskCount"] { return false; }
+        let Some(map) = row.as_object().filter(|map| map.len() == 7) else { return false; };
+        let Some(model) = map.get("model").and_then(Value::as_str).filter(|s| valid_label(s)) else { return false; };
+        let Some(harness) = map.get("harness").and_then(Value::as_str).filter(|s| valid_label(s)) else { return false; };
+        let Some(row_key) = map.get("key").and_then(Value::as_str).filter(|s| s.len() <= 180 && *s == key(model, harness)) else { return false; };
+        if !keys.insert(row_key) { return false; }
+        let number = |field| map.get(field).and_then(Value::as_f64).filter(|v| (0.0..=1.0).contains(v));
+        let Some(pass) = number("passRate") else { return false; };
+        if number("confidenceHalfWidth").is_none() { return false; }
+        let Some(scheduled) = map.get("scheduledRuns").and_then(Value::as_u64).filter(|n| (1..=99999).contains(n)) else { return false; };
+        let Some(tasks) = map.get("taskCount").and_then(Value::as_u64).filter(|n| (1..=scheduled).contains(n)) else { return false; };
+        if reference.is_some_and(|counts| counts != (scheduled, tasks))
+            || previous.is_some_and(|(score, key)| score < pass || (score == pass && key > row_key)) { return false; }
+        reference = Some((scheduled, tasks));
+        previous = Some((pass, row_key));
     }
-    let mut sorted = rows.to_vec();
-    sort(&mut sorted);
-    sorted == rows
+    true
 }
