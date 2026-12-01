@@ -1,6 +1,6 @@
 # Source consolidation
 
-Imported from memeloop-online/claude-code-wire commit a73e9bd8c9781ec90fe4a683f8a8ab716c757dbb (v1.1.0), under the included Apache-2.0 license. Source, manifest, WIT, credentials contract and existing functionality are preserved. Only build commands gain --locked.
+Imported from memeloop-online/claude-code-wire commit a73e9bd8c9781ec90fe4a683f8a8ab716c757dbb (v1.1.0), under the included Apache-2.0 license. Source, manifest, WIT, credentials contract and existing functionality are preserved. The guest build gains --locked; the upstream componentizer has no tracked lockfile and retains its original resolution behavior.
 
 This standalone workspace remains independent of the health-intelligence build. The dedicated workflow only runs tests, builds and uploads review artifacts with read-only repository permissions. It does not publish or sign releases.
 

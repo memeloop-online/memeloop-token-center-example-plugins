@@ -13,4 +13,4 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 cargo build --locked --release --target wasm32-unknown-unknown
-cargo run --locked --release --manifest-path componentize/Cargo.toml --   target/wasm32-unknown-unknown/release/mtc_claude_code_wire.wasm   plugin.wasm
+cargo run --release --manifest-path componentize/Cargo.toml --   target/wasm32-unknown-unknown/release/mtc_claude_code_wire.wasm   plugin.wasm
