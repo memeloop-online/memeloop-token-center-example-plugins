@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: memeloop-online/memeloop-token-center
-          ref: 1be53cb667e87c1fcc2bb80fc2d01e76518a60d8
+          ref: 777dfaf3607945a1a965e8cb9d60912d268083f2
           path: .contract-host
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -44,9 +44,9 @@ jobs:
       - name: Assemble the validated package for review
         run: |
           mkdir -p dist/antigravity-image-wire
-          cp LICENSE plugin-sources/google-antigravity/{plugin.json,image-wire.json,README.md} dist/antigravity-image-wire/
+          cp LICENSE plugin-sources/google-antigravity/{plugin.json,image-wire.json,README.md,THIRD_PARTY_NOTICES.md} dist/antigravity-image-wire/
           cd dist/antigravity-image-wire
-          sha256sum plugin.json image-wire.json README.md LICENSE > SHA256SUMS
+          sha256sum plugin.json image-wire.json README.md LICENSE THIRD_PARTY_NOTICES.md > SHA256SUMS
       - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
         with:
           name: antigravity-image-wire-${{ github.sha }}
