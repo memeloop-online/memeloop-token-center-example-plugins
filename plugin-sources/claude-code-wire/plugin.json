@@ -9,33 +9,84 @@
       {
         "id": "claude-code-subscription",
         "display_name": "Claude Code subscription (community)",
-        "protocols": ["anthropic", "openai"],
-        "modalities": ["text", "image"],
+        "protocols": [
+          "anthropic",
+          "openai"
+        ],
+        "modalities": [
+          "text",
+          "image"
+        ],
         "config_schema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
           "additionalProperties": false,
-          "required": ["base_url", "network_scope"],
+          "required": [
+            "base_url",
+            "network_scope"
+          ],
           "properties": {
-            "base_url": {"const": "https://api.anthropic.com", "default": "https://api.anthropic.com", "readOnly": true},
-            "network_scope": {"const": "public", "default": "public", "readOnly": true}
+            "base_url": {
+              "const": "https://api.anthropic.com",
+              "default": "https://api.anthropic.com",
+              "readOnly": true
+            },
+            "network_scope": {
+              "const": "public",
+              "default": "public",
+              "readOnly": true
+            }
           }
         },
         "credential_schema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "access_token", "expires_at"],
+          "required": [
+            "type",
+            "access_token",
+            "expires_at"
+          ],
           "properties": {
-            "type": {"const": "oauth"},
-            "access_token": {"type": "string", "minLength": 1, "writeOnly": true},
-            "refresh_token": {"type": ["string", "null"], "writeOnly": true},
-            "expires_at": {"type": "integer", "description": "Unix milliseconds"},
-            "header": {"const": "authorization"},
-            "prefix": {"const": "Bearer "},
-            "proxy_url": {"type": "string", "pattern": "^socks5h://", "minLength": 1, "maxLength": 2048, "writeOnly": true},
-            "proxy_network_scope": {"const": "private"},
-            "adapter_state": {"type": "object", "writeOnly": true}
+            "type": {
+              "const": "oauth"
+            },
+            "access_token": {
+              "type": "string",
+              "minLength": 1,
+              "writeOnly": true
+            },
+            "refresh_token": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "writeOnly": true
+            },
+            "expires_at": {
+              "type": "integer",
+              "description": "Unix milliseconds"
+            },
+            "header": {
+              "const": "authorization"
+            },
+            "prefix": {
+              "const": "Bearer "
+            },
+            "proxy_url": {
+              "type": "string",
+              "pattern": "^socks5h://",
+              "minLength": 1,
+              "maxLength": 2048,
+              "writeOnly": true
+            },
+            "proxy_network_scope": {
+              "const": "private"
+            },
+            "adapter_state": {
+              "type": "object",
+              "writeOnly": true
+            }
           }
         },
         "oauth_adapter": {
@@ -51,13 +102,46 @@
             "client_default": {
               "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
               "redirect_uri": "https://platform.claude.com/oauth/code/callback",
-              "scopes": ["org:create_api_key", "user:profile", "user:inference", "user:sessions:claude_code", "user:mcp_servers", "user:file_upload"]
-            }
+              "scopes": [
+                "org:create_api_key",
+                "user:profile",
+                "user:inference",
+                "user:sessions:claude_code",
+                "user:mcp_servers",
+                "user:file_upload"
+              ]
+            },
+            "legacy_credentials": [
+              {
+                "schema": "anthropic-claude-oauth-v1",
+                "oauth_driver": "anthropic_claude_manual_pkce",
+                "provider_driver": "anthropic-claude",
+                "identity_pointer": "/account_id",
+                "original_client": {
+                  "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+                  "redirect_uri": "https://platform.claude.com/oauth/code/callback",
+                  "scopes": [
+                    "org:create_api_key",
+                    "user:profile",
+                    "user:inference",
+                    "user:sessions:claude_code",
+                    "user:mcp_servers",
+                    "user:file_upload"
+                  ],
+                  "client_secret": null
+                },
+                "original_refresh_url": "https://platform.claude.com/v1/oauth/token"
+              }
+            ]
           },
           "identity": {
             "url": "https://api.anthropic.com/api/oauth/profile",
             "id_pointer": "/account/uuid",
-            "headers": {"anthropic_beta": ["oauth-2025-04-20"]}
+            "headers": {
+              "anthropic_beta": [
+                "oauth-2025-04-20"
+              ]
+            }
           }
         },
         "request_compatibility": {
@@ -66,7 +150,9 @@
           "codex_multi_agent_v2": true,
           "anthropic_messages_headers": {
             "anthropic_version": "2023-06-01",
-            "anthropic_beta": ["oauth-2025-04-20"]
+            "anthropic_beta": [
+              "oauth-2025-04-20"
+            ]
           }
         },
         "codex_model_capabilities": {
@@ -75,7 +161,10 @@
           "shell_type": "unified_exec",
           "apply_patch_tool_type": "freeform",
           "fallback_context_window": 200000,
-          "input_modalities": ["text", "image"],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "supports_image_detail_original": false,
           "include_skills_usage_instructions": false,
           "include_plugin_usage_instructions": false,
@@ -86,8 +175,13 @@
       }
     ],
     "wire_shim": {
-      "drivers": ["anthropic-claude", "claude-code-subscription"],
-      "protocols": ["anthropic"]
+      "drivers": [
+        "anthropic-claude",
+        "claude-code-subscription"
+      ],
+      "protocols": [
+        "anthropic"
+      ]
     },
     "configuration": {
       "schema": {
@@ -109,7 +203,10 @@
           }
         }
       },
-      "default": {"enabled": true, "remove_user_id": true}
+      "default": {
+        "enabled": true,
+        "remove_user_id": true
+      }
     }
   }
 }
