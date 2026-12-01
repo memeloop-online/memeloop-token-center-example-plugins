@@ -77,18 +77,20 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
             for value in item.get("latest").filter(|v| v.is_object()).into_iter()
                 .chain(item["items"].as_array().into_iter().flatten()) {
                 let checked = value["checkedAt"].as_str().and_then(|raw|
-                    date_cache.entry(raw).or_insert_with(|| date(&value["checkedAt"])).clone());
-                if let Some(at) = &checked {
+                    date_cache.entry(raw).or_insert_with(|| date(&value["checkedAt"])).as_deref());
+                if let Some(at) = checked {
                     if !history.iter().any(|(seen,_)| seen == at) {
-                        let position = history.iter().position(|(seen,_)| seen < at).unwrap_or(history.len());
+                        let position = history.iter().position(|(seen,_)| seen.as_str() < at).unwrap_or(history.len());
                         if position < 6 {
-                            history.insert(position, (at.clone(),value));
+                            history.insert(position, (at.to_owned(),value));
                             history.truncate(6);
                         }
                     }
                 }
                 // Prefer the declared latest observation on timestamp ties, like the TS adapter.
-                if newest.as_ref().is_none_or(|(best,_)| &checked > best) { newest = Some((checked,value)); }
+                if newest.as_ref().is_none_or(|(best,_)| checked > best.as_deref()) {
+                    newest = Some((checked.map(str::to_owned),value));
+                }
             }
             let Some((_,latest)) = newest else { continue; };
             let mut name = text(&latest["name"]);
@@ -275,6 +277,20 @@ fn valid_compact_rows(source: &Source, value: &CompactSource) -> bool {
     // by the 24-row ranking cap; its canonical date is validated separately.
     rows(source, &body).is_ok_and(|(_, rows)| rows == value.rows)
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicSource<'a> {
+    id: &'a str, label: &'a str, page_url: &'a str, endpoint: &'a str, status: &'a str,
+    fetched_at: String, source_updated_at: Option<String>, max_observation_age_seconds: u64,
+    attempts: u32, error: Option<String>, rows: Vec<Value>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicSnapshot<'a> {
+    schema_version: u8, generated_at: String, sources: Vec<PublicSource<'a>>,
+}
+
 impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
     fn collect(id: String, input: String) -> Result<String,String> {
         if id != "health-three-source-v1" { return Err("invalid_collector".into()); }
@@ -334,12 +350,14 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
                 if generated.as_ref().is_none_or(|v| &fetched > v) { generated = Some(fetched.clone()); }
                 ("ok", fetched)
             };
-            snapshots.push(json!({"id":source.source,"label":source.label,"pageUrl":source.page_url,
-                "endpoint":source.endpoint,"status":status,"fetchedAt":fetched,"sourceUpdatedAt":value.source_updated_at,
-                "maxObservationAgeSeconds":source.max_observation_age_seconds,"attempts":value.attempts,"error":value.error,"rows":value.rows}));
+            snapshots.push(PublicSource { id: &source.source, label: &source.label, page_url: &source.page_url,
+                endpoint: &source.endpoint, status, fetched_at: fetched, source_updated_at: value.source_updated_at,
+                max_observation_age_seconds: source.max_observation_age_seconds, attempts: value.attempts,
+                error: value.error, rows: value.rows });
+
         }
         let generated = generated.ok_or("all_sources_failed")?;
-        let output = serde_json::to_string(&json!({"schemaVersion":1,"generatedAt":generated,"sources":snapshots})).map_err(|_| "component_output")?;
+        let output = serde_json::to_string(&PublicSnapshot { schema_version: 1, generated_at: generated, sources: snapshots }).map_err(|_| "component_output")?;
         if output.len() > 1048576 { return Err("body_limit".into()); }
         Ok(output)
     }
