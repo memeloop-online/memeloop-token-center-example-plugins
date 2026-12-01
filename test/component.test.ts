@@ -82,7 +82,7 @@ describe('signed operator UI module', () => {
     expect(result.generatedAt).toBeNull();
     expect(result.sources.every((source: { fetchedAt: unknown; sourceUpdatedAt: unknown }) => source.fetchedAt === null && source.sourceUpdatedAt === null)).toBe(true);
     expect(response.data.generatedAt).toBe('1970-01-01T00:00:00.000Z');
-    expect(result.sources.map((source: { id: string }) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan']);
+    expect(result.sources.map((source: { id: string }) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan', 'frontierphysics']);
     expect(result.sources.every((source: { status: string; rows: unknown[] }) => source.status === 'error' && source.rows.length === 0)).toBe(true);
   });
   it('activates using host React and Fluent and exposes the manifest component', async () => {
@@ -151,14 +151,14 @@ describe('signed operator UI module', () => {
 
   it('charts source values in their own units and leaves missing observations as gaps', async () => {
     const module = await import(url);
-    const option = module.comparisonOption({ rows: [{ model: '<img>', effort: 'high', passRate: 0.741 }, { model: 'missing', passRate: null }] }, 'passRate', 'Pass rate', true);
+    const option = module.comparisonOption({ rows: [{ model: '<img>', effort: 'high', passRate: 0.741 }, { model: 'missing', passRate: null }] }, 'passRate', 'Pass rate', { compact: true });
     expect(option.series[0].data).toEqual([74.1]);
     expect(option.tooltip.renderMode).toBe('richText');
     expect(option.xAxis.splitNumber).toBe(2);
     expect(option.xAxis.axisLabel.hideOverlap).toBe(true);
     const cost = module.comparisonOption({ rows: [{ model: 'm', averageCostUsd: 4.429117203539823 }] }, 'averageCostUsd', 'USD');
     expect(cost.series[0].data[0]).toBe(4.429117203539823);
-    expect(cost.series[0].label.formatter({ value: 4.429117203539823 })).toBe('4.43');
+    expect(cost.series[0].label.formatter({ value: 4.429117203539823 })).toBe('4.4291');
     const latency = module.comparisonOption({ rows: [] }, 'latencyMs', 'ms');
     expect(latency.xAxis.axisLabel.formatter(2000)).toBe('2k');
     const history = module.historyOption({ sample0At: '2026-11-04T20:29:00Z', sample0LatencyMs: null,
@@ -167,11 +167,24 @@ describe('signed operator UI module', () => {
     expect(history.series[0].connectNulls).toBe(false);
   });
 
+  it('ranks the selected metric before showing the first twelve configurations', async () => {
+    const module = await import(url);
+    const rows = Array.from({ length: 33 }, (_, index) => ({ key: String(index), passRate: index / 100 }));
+    const source = { id: 'frontierphysics', rows };
+    const option = module.comparisonOption(source, 'passRate', 'Audited pass rate');
+    expect(module.rankedRows(source, 'passRate')).toHaveLength(33);
+    expect(option.series[0].data).toHaveLength(12);
+    expect(option.series[0].data[0]).toBe(32);
+    expect(option.xAxis.min).toBe(0);
+    expect(option.xAxis.max).toBe(100);
+    expect(module.comparisonOption(source, 'unsupportedMetric', 'Unknown')).toBeNull();
+  });
+
   it('wraps complete source labels and formats tooltip values without changing chart data', async () => {
     const module = await import(url);
     const row = { model: 'a-model-with-a-long-complete-name', effort: 'xhigh',
       harness: 'mini-swe-agent', config: 'long-configuration-without-spaces', passRate: 0.7411504424778761 };
-    const chart = module.comparisonOption({ rows: [row] }, 'passRate', 'Pass rate', true);
+    const chart = module.comparisonOption({ rows: [row] }, 'passRate', 'Pass rate', { compact: true });
     const tooltip = chart.tooltip.formatter([{ dataIndex: 0, value: chart.series[0].data[0] }]);
     expect(tooltip.replaceAll('\n', '')).toContain(row.model);
     expect(tooltip.replaceAll('\n', '')).toContain(row.config);
