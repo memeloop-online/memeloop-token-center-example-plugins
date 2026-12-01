@@ -216,7 +216,10 @@ function assemble() {
     writeFileSync(join(directory, 'config.json'), '{"format_version":1}\n');
     validateManifest(item, json(join(directory, 'plugin.json')));
     if (name === 'google-antigravity') {
-      assert.deepEqual(Object.keys(json(join(directory, 'image-wire.json'))), [item.id]);
+      const asset = join(directory, 'image-wire.json');
+      const provider = json(join(directory, 'plugin.json')).contributions.providers[0];
+      assert.deepEqual(Object.keys(json(asset)), [item.id]);
+      assert.equal(provider.config_schema.$defs['image-wire-asset'].const, hash(readFileSync(asset)));
     }
     if (item.files.includes('plugin.wasm')) {
       assert.equal(readFileSync(join(directory, 'plugin.wasm')).subarray(0, 8).toString('hex'), '0061736d0d000100');

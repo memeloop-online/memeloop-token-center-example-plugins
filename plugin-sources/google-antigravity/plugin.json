@@ -81,6 +81,11 @@
               "title": "Request headers",
               "description": "Optional administrator-configured client compatibility headers."
             }
+          },
+          "$defs": {
+            "image-wire-asset": {
+              "const": "sha256:e7f8d80ae972a45b163c93e40644b6079ce6adb12952210ea817e6fee273d229"
+            }
           }
         },
         "credential_schema": {
