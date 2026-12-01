@@ -82,9 +82,21 @@ jobs:
       - name: Assemble the validated package for review
         run: |
           mkdir -p dist/antigravity-image-wire
-          cp LICENSE plugin-sources/google-antigravity/{plugin.json,image-wire.json,README.md,THIRD_PARTY_NOTICES.md} dist/antigravity-image-wire/
+          cp LICENSE plugin-sources/google-antigravity/{plugin.json,image-wire.json,catalog-wire.json,README.md,THIRD_PARTY_NOTICES.md} dist/antigravity-image-wire/
           cd dist/antigravity-image-wire
-          sha256sum plugin.json image-wire.json README.md LICENSE THIRD_PARTY_NOTICES.md > SHA256SUMS
+          sha256sum plugin.json image-wire.json catalog-wire.json README.md LICENSE THIRD_PARTY_NOTICES.md > SHA256SUMS
+      - name: Verify the staged catalog asset and reject incomplete packages
+        run: |
+          export MTC_CATALOG_PACKAGE="$GITHUB_WORKSPACE/dist/antigravity-image-wire"
+          node scripts/antigravity-catalog-contract.mjs
+          mv "$MTC_CATALOG_PACKAGE/catalog-wire.json" "$RUNNER_TEMP/catalog-wire-original.json"
+          if node scripts/antigravity-catalog-contract.mjs; then exit 1; fi
+          cp "$RUNNER_TEMP/catalog-wire-original.json" "$MTC_CATALOG_PACKAGE/catalog-wire.json"
+          printf ' ' >> "$MTC_CATALOG_PACKAGE/catalog-wire.json"
+          if node scripts/antigravity-catalog-contract.mjs; then exit 1; fi
+          cp "$RUNNER_TEMP/catalog-wire-original.json" "$MTC_CATALOG_PACKAGE/catalog-wire.json"
+          cd "$MTC_CATALOG_PACKAGE"
+          sha256sum --check SHA256SUMS
       - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
         with:
           name: antigravity-image-wire-${{ github.sha }}

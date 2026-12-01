@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-const root = new URL('../plugin-sources/google-antigravity/', import.meta.url);
+import { pathToFileURL } from 'node:url';
+const root = process.env.MTC_CATALOG_PACKAGE
+  ? pathToFileURL(`${process.env.MTC_CATALOG_PACKAGE.replace(/\/$/, '')}/`)
+  : new URL('../plugin-sources/google-antigravity/', import.meta.url);
 const bytes = readFileSync(new URL('catalog-wire.json', root));
 const declaration = JSON.parse(bytes);
 const manifest = JSON.parse(readFileSync(new URL('plugin.json', root)));
@@ -25,7 +28,7 @@ function project(bytes) {
   const ids = Object.keys(body.models);
   assert.ok(ids.length <= declaration.response.max_entries_before_filter);
   return ids.filter(id => id.length && Buffer.byteLength(id) <= 200 && id.includes('image'))
-    .sort().map(id => ({ id, protocol: 'generation' }));
+    .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))).map(id => ({ id, protocol: 'generation' }));
 }
 const encode = value => Buffer.from(JSON.stringify(value));
 assert.deepEqual(project(encode({ models: { 'gemini-image': {}, 'IMAGE': {}, text: {}, 'image😀': null } })),
@@ -42,4 +45,11 @@ const suffix = '"}';
 const exact = Buffer.from(prefix + 'x'.repeat(1048576 - prefix.length - suffix.length) + suffix);
 assert.equal(project(exact).length, 1);
 assert.throws(() => project(Buffer.concat([exact, Buffer.from(' ')])));
+assert.deepEqual(project(encode({ models: { 'image𐀀': {}, 'image\uE000': {} } })).map(x => x.id), ['image\uE000', 'image𐀀']);
+assert.equal(manifest.version, '0.3.0');
+// Approval identity contains both version and schema; a 0.2 grant is distinct.
+const oldManifest = structuredClone(manifest);
+oldManifest.version = '0.2.0';
+delete oldManifest.contributions.providers[0].config_schema.$defs['catalog-wire-asset'];
+assert.notEqual(JSON.stringify(oldManifest), JSON.stringify(manifest));
 console.log('Catalog declaration digest, exact bounds and malformed offline fixtures passed');

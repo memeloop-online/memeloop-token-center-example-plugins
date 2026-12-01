@@ -30,3 +30,8 @@ existing project; the declaration grants no arbitrary network, onboarding or
 quota operation. Model IDs use UTF-8 byte bounds and case-sensitive `image`
 matching. The 4,096-entry bound applies before filtering and the response limit
 is exactly 1,048,576 bytes. Offline CI covers malformed responses and boundaries.
+
+Version 0.2 approval does not authorize 0.3: both the package version and manifest
+schema projection change. A host consumer must obtain a separately authorized
+new revision before using this declaration. Offline identity checks are not an
+activation or signature-verification test.
