@@ -1,0 +1,92 @@
+name: Antigravity image wire package
+
+"on":
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: memeloop-online/memeloop-token-center
+          ref: 777dfaf3607945a1a965e8cb9d60912d268083f2
+          path: .contract-host
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 9a32b55bf339647bccb5dc2278c852c87e3b0648
+          path: .contract-host/.plugin-examples
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.95.0
+      - name: Isolate the host from the plugin workspace
+        run: mv .contract-host "$RUNNER_TEMP/antigravity-contract-host"
+      - name: Exercise the external manifest through the billed image endpoint
+        env:
+          MTC_IMAGE_WIRE_PACKAGE: ${{ github.workspace }}/plugin-sources/google-antigravity
+        run: |
+          cd "$RUNNER_TEMP/antigravity-contract-host"
+          cargo test --locked --lib plugin_image_uses_shared_submission_without_retained_replay
+          cargo test --locked --lib signed_manifest_projection_stays_stable_and_detects_asset_changes
+      - name: Verify old activation and candidate pin against one database
+        env:
+          MTC_IMAGE_WIRE_PACKAGE: ${{ github.workspace }}/plugin-sources/google-antigravity
+          MTC_UPGRADE_ROOT: ${{ runner.temp }}/antigravity-upgrade-state
+        run: |
+          mkdir -p "$MTC_UPGRADE_ROOT"
+          HOST="$RUNNER_TEMP/antigravity-contract-host"
+          OLD=b33a83db65035a196157958d30c81e62b8985493
+          git -C "$HOST" fetch --depth=1 origin "$OLD"
+          git -C "$HOST" worktree add "$RUNNER_TEMP/antigravity-old-host" "$OLD"
+          for CHECKOUT in "$HOST" "$RUNNER_TEMP/antigravity-old-host"; do
+            cp scripts/antigravity-upgrade-contract.rs "$CHECKOUT/src/plugin/application/upgrade_contract_fixture.rs"
+            printf '\n#[cfg(test)]\nmod upgrade_contract_fixture;\n' >> "$CHECKOUT/src/plugin/application.rs"
+            if [ ! -d "$CHECKOUT/.plugin-examples" ]; then
+              cp -a "$HOST/.plugin-examples" "$CHECKOUT/.plugin-examples"
+            fi
+          done
+          cd "$RUNNER_TEMP/antigravity-old-host"
+          MTC_UPGRADE_PHASE=old-publish cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$HOST"
+          MTC_UPGRADE_PHASE=candidate-verify cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$RUNNER_TEMP/antigravity-old-host"
+          MTC_UPGRADE_PHASE=old-readback cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$HOST"
+          MTC_UPGRADE_PHASE=candidate-publish cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$RUNNER_TEMP/antigravity-old-host"
+          MTC_UPGRADE_PHASE=old-read-revision-two cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$HOST"
+          MTC_UPGRADE_PHASE=candidate-rollback cargo test --locked --lib antigravity_cross_host_revision_contract
+          MTC_UPGRADE_PHASE=candidate-read-rollback cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$RUNNER_TEMP/antigravity-old-host"
+          MTC_UPGRADE_PHASE=old-read-rollback cargo test --locked --lib antigravity_cross_host_revision_contract
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
+        if: always()
+        with:
+          name: antigravity-upgrade-receipts-${{ github.sha }}
+          path: ${{ runner.temp }}/antigravity-upgrade-state/*.json
+          if-no-files-found: warn
+      - name: Assemble the validated package for review
+        run: |
+          mkdir -p dist/antigravity-image-wire
+          cp LICENSE plugin-sources/google-antigravity/{plugin.json,image-wire.json,README.md,THIRD_PARTY_NOTICES.md} dist/antigravity-image-wire/
+          cd dist/antigravity-image-wire
+          sha256sum plugin.json image-wire.json README.md LICENSE THIRD_PARTY_NOTICES.md > SHA256SUMS
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
+        with:
+          name: antigravity-image-wire-${{ github.sha }}
+          path: dist/antigravity-image-wire/
+          if-no-files-found: error
