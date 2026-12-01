@@ -78,3 +78,5 @@ packages `ghcr.io/memeloop-online/memeloop-token-center-example-model-guard` and
 plugin IDs remain `mtc-model-guard` and `mtc-preferred-account`. The older OCI
 packages remain owned by their original repository; this publication workflow
 does not require write authority over those packages.
+
+Claude Code provider and wire guest source: [`plugin-sources/claude-code-wire`](plugin-sources/claude-code-wire/CONSOLIDATION.md). Release migration is pending; existing releases remain authoritative.
