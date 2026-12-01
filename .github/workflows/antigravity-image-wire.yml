@@ -1,0 +1,47 @@
+name: Antigravity image wire package
+
+on:
+  pull_request:
+    paths:
+      - 'plugin-sources/google-antigravity/**'
+      - '.github/workflows/antigravity-image-wire.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: memeloop-online/memeloop-token-center
+          ref: ec46ea172e5c653c3410e4f5e415af65ce7718fb
+          path: .contract-host
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.95.0
+      - name: Exercise the external manifest through the billed image endpoint
+        working-directory: .contract-host
+        env:
+          MTC_IMAGE_WIRE_PACKAGE: ${{ github.workspace }}/plugin-sources/google-antigravity
+        run: cargo test --locked --lib plugin_image_uses_shared_submission_without_retained_replay
+      - name: Assemble the validated package for review
+        run: |
+          mkdir -p dist/antigravity-image-wire
+          cp LICENSE plugin-sources/google-antigravity/{plugin.json,README.md} dist/antigravity-image-wire/
+          sha256sum dist/antigravity-image-wire/{plugin.json,README.md,LICENSE} > dist/antigravity-image-wire/SHA256SUMS
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
+        with:
+          name: antigravity-image-wire-${{ github.sha }}
+          path: dist/antigravity-image-wire/
+          if-no-files-found: error
