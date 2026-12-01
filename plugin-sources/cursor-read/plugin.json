@@ -1,0 +1,13 @@
+{
+  "id": "mtc-cursor-read",
+  "version": "0.1.0",
+  "wit_version": "0.3.0",
+  "wasm": "plugin.wasm",
+  "capabilities": [],
+  "contributions": {
+    "upstream_read": {
+      "drivers": ["cursor"],
+      "operations": ["model_catalog"]
+    }
+  }
+}

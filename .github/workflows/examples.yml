@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        guest: [model-guard, preferred-account, soonest-reset]
+        guest: [model-guard, preferred-account, soonest-reset, cursor-read]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
