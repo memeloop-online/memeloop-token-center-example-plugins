@@ -1,3 +1,4 @@
+#[cfg(any(target_arch = "wasm32", test))]
 use std::collections::BTreeMap;
 
 wit_bindgen::generate!({
@@ -5,10 +6,13 @@ wit_bindgen::generate!({
     path: "wit",
 });
 
+#[cfg(any(target_arch = "wasm32", test))]
 use exports::memeloop::upstream_read::catalog::Guest;
 
+#[cfg(any(target_arch = "wasm32", test))]
 struct CursorRead;
 
+#[cfg(any(target_arch = "wasm32", test))]
 impl Guest for CursorRead {
     fn decode_model_catalog(ids: Vec<String>) -> Result<Vec<u32>, ()> {
         let mut first = BTreeMap::new();
@@ -19,6 +23,7 @@ impl Guest for CursorRead {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 export!(CursorRead);
 
 #[cfg(test)]
