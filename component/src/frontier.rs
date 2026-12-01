@@ -16,9 +16,11 @@ fn percentage(input: &str) -> Result<f64, &'static str> {
     let (digits, decimal) = input.split_once('.').unwrap_or((input, ""));
     if digits.is_empty() || digits.len() > 3 || !digits.bytes().all(|b| b.is_ascii_digit())
         || (input.contains('.') && (decimal.len() != 1 || !decimal.bytes().all(|b| b.is_ascii_digit()))) { return Err(INVALID); }
-    let raw: f64 = input.parse().map_err(|_| INVALID)?;
-    if raw > 100.0 { return Err(INVALID); }
-    Ok(raw / 100.0)
+    let integral: u16 = digits.parse().map_err(|_| INVALID)?;
+    let tenth = u16::from(decimal.as_bytes().first().map_or(0, |b| b - b'0'));
+    let ticks = integral * 10 + tenth;
+    if ticks > 1000 { return Err(INVALID); }
+    Ok(f64::from(ticks) / 1000.0)
 }
 fn valid_label(label: &str) -> bool {
     !label.is_empty() && label.len() <= 80 && label == label.trim()
@@ -66,26 +68,36 @@ pub fn read(input: &str) -> Result<(Option<String>, Vec<Value>), String> {
     Ok((Some(day.format("%Y-%m-%dT00:00:00.000Z").to_string()), rows))
 }
 
-pub fn valid(rows: &[Value], updated: Option<&str>) -> bool {
+pub fn valid(rows: &mut [Value], updated: Option<&str>) -> bool {
     if rows.is_empty() || rows.len() > ROW_LIMIT || !updated.is_some_and(|day| day.ends_with("T00:00:00.000Z")) { return false; }
     let mut keys = BTreeSet::new();
     let mut reference = None;
-    let mut previous = None;
+    let mut previous: Option<(f64,String)> = None;
     for row in rows {
-        let Some(map) = row.as_object().filter(|map| map.len() == 7) else { return false; };
+        let Some(map) = row.as_object_mut().filter(|map| map.len() == 7) else { return false; };
         let Some(model) = map.get("model").and_then(Value::as_str).filter(|s| valid_label(s)) else { return false; };
         let Some(harness) = map.get("harness").and_then(Value::as_str).filter(|s| valid_label(s)) else { return false; };
         let Some(row_key) = map.get("key").and_then(Value::as_str).filter(|s| s.len() <= 180 && *s == key(model, harness)) else { return false; };
-        if !keys.insert(row_key) { return false; }
+        if !keys.insert(row_key.to_owned()) { return false; }
         let number = |field| map.get(field).and_then(Value::as_f64).filter(|v| (0.0..=1.0).contains(v));
-        let Some(pass) = number("passRate") else { return false; };
-        if number("confidenceHalfWidth").is_none() { return false; }
+        let canonical = |value: f64| {
+            let scaled = value * 1000.0;
+            let nearest = scaled.round();
+            // Compact serde decoding can move one ulp; only published 0.1 pp
+            // values are accepted, and wire output is reconstructed from ticks.
+            ((scaled - nearest).abs() < 2e-13).then_some(nearest / 1000.0)
+        };
+        let Some(pass) = number("passRate").and_then(canonical) else { return false; };
+        let Some(confidence) = number("confidenceHalfWidth").and_then(canonical) else { return false; };
         let Some(scheduled) = map.get("scheduledRuns").and_then(Value::as_u64).filter(|n| (1..=99999).contains(n)) else { return false; };
         let Some(tasks) = map.get("taskCount").and_then(Value::as_u64).filter(|n| (1..=scheduled).contains(n)) else { return false; };
         if reference.is_some_and(|counts| counts != (scheduled, tasks))
-            || previous.is_some_and(|(score, key)| score < pass || (score == pass && key > row_key)) { return false; }
+            || previous.as_ref().is_some_and(|(score, key)| *score < pass || (*score == pass && key.as_str() > row_key)) { return false; }
         reference = Some((scheduled, tasks));
-        previous = Some((pass, row_key));
+        previous = Some((pass, row_key.to_owned()));
+        // Updating existing fields does not change the contract or sort order.
+        *map.get_mut("passRate").unwrap() = json!(pass);
+        *map.get_mut("confidenceHalfWidth").unwrap() = json!(confidence);
     }
     true
 }

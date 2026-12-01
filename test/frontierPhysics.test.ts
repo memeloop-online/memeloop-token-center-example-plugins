@@ -11,8 +11,8 @@ describe('FrontierPhysics audited board', () => {
     expect(sourceUpdatedAt).toBe('2026-09-07T00:00:00.000Z');
     expect(rows).toHaveLength(33);
     expect(rows[0]).toMatchObject({ model: 'Synthetic model 32', harness: 'Mock harness & tools',
-      confidenceHalfWidth: 2.3 / 100, scheduledRuns: 168, taskCount: 56 });
-    expect(rows[0]?.passRate).toBeCloseTo(0.323);
+      confidenceHalfWidth: 0.023, scheduledRuns: 168, taskCount: 56 });
+    expect(rows[0]?.passRate).toBe(0.323);
     expect(rows.at(-2)?.passRate).toBe(0.006);
     expect(rows.at(-1)?.passRate).toBe(0);
   });

@@ -31,7 +31,8 @@ function count(input: string): number {
 
 function percent(input: string): number {
   if (!/^[0-9]{1,3}(\.[0-9])?$/.test(input) || Number(input) > 100) throw new InvalidPayloadError();
-  return Number(input) / 100;
+  const [whole, decimal = '0'] = input.split('.');
+  return (Number(whole) * 10 + Number(decimal)) / 1000;
 }
 
 function label(input: string): string {

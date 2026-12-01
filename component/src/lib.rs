@@ -248,9 +248,9 @@ const SOURCE_ERRORS: &[&str] = &["network", "network_destination", "network_requ
     "content_type", "robots_unavailable", "robots_denied", "missing_source_date", "invalid_json", "invalid_payload"];
 // Rebuild only the bounded canonical rows through the same normalizers. Equality
 // rejects extra fields, altered keys, out-of-range numbers and unsorted rows.
-fn valid_compact_rows(source: &Source, value: &CompactSource) -> bool {
+fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
     if source.normalizer == "frontierphysics_v1" {
-        return frontier::valid(&value.rows, value.source_updated_at.as_deref());
+        return frontier::valid(&mut value.rows, value.source_updated_at.as_deref());
     }
     if value.rows.len() > 24 { return false; }
     let input: Vec<Value> = value.rows.iter().map(|r| match source.normalizer.as_str() {
@@ -335,7 +335,7 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
         if values.len() != config.sources.len() { return Err("invalid_payload".into()); }
         let mut snapshots = Vec::new();
         let mut generated: Option<String> = None;
-        for (source,value) in config.sources.iter().zip(values) {
+        for (source,mut value) in config.sources.iter().zip(values) {
             if value.source != source.source || !(1..=3).contains(&value.attempts) { return Err("invalid_payload".into()); }
             let (status,fetched) = if let Some(error) = &value.error {
                 if !SOURCE_ERRORS.contains(&error.as_str()) || value.fetched_at.is_some() || value.source_updated_at.is_some() || !value.rows.is_empty() {
@@ -344,7 +344,7 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
                 ("error", String::new())
             } else {
                 let fetched = value.fetched_at.as_ref().and_then(|v| date(&json!(v))).ok_or("invalid_source_date")?;
-                if value.source_updated_at.as_ref().is_some_and(|v| date(&json!(v)).as_ref() != Some(v)) || !valid_compact_rows(source,&value) {
+                if value.source_updated_at.as_ref().is_some_and(|v| date(&json!(v)).as_ref() != Some(v)) || !valid_compact_rows(source,&mut value) {
                     return Err("invalid_payload".into());
                 }
                 if generated.as_ref().is_none_or(|v| &fetched > v) { generated = Some(fetched.clone()); }
