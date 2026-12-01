@@ -1,0 +1,63 @@
+name: Cursor immutable package
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cursor-package.yml'
+      - 'plugin-sources/cursor-read/**'
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/cursor-package.yml'
+      - 'plugin-sources/cursor-read/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.95.0
+          targets: wasm32-unknown-unknown
+          components: rustfmt
+      - name: Verify and build the locked guest
+        env:
+          GUEST: plugin-sources/cursor-read
+        run: |
+          cargo fmt --manifest-path "$GUEST/Cargo.toml" -- --check
+          cargo test --locked --manifest-path "$GUEST/Cargo.toml"
+          cargo build --locked --release --target wasm32-unknown-unknown --manifest-path "$GUEST/Cargo.toml"
+      - name: Assemble and validate the import-free component
+        env:
+          GUEST: plugin-sources/cursor-read
+          ARTIFACT_DIR: ${{ runner.temp }}/cursor-package
+        run: |
+          curl --fail --location --retry 3 --max-time 120             https://github.com/bytecodealliance/wasm-tools/releases/download/v1.252.0/wasm-tools-1.252.0-x86_64-linux.tar.gz             --output "$RUNNER_TEMP/cursor-wasm-tools.tar.gz"
+          echo '097b1181d5b2bc3f2ebc44b4e72edf18308902023f1f1483a1a7dc1268ea988d  '"$RUNNER_TEMP/cursor-wasm-tools.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/cursor-tools" "$ARTIFACT_DIR"
+          tar -xzf "$RUNNER_TEMP/cursor-wasm-tools.tar.gz" -C "$RUNNER_TEMP/cursor-tools" --strip-components=1
+          cp "$GUEST/plugin.json" "$ARTIFACT_DIR/plugin.json"
+          wasm_tools="$RUNNER_TEMP/cursor-tools/wasm-tools"
+          "$wasm_tools" component new "$GUEST/target/wasm32-unknown-unknown/release/mtc_cursor_read.wasm" -o "$ARTIFACT_DIR/plugin.wasm"
+          "$wasm_tools" validate --features component-model "$ARTIFACT_DIR/plugin.wasm"
+          "$wasm_tools" component wit "$ARTIFACT_DIR/plugin.wasm" > "$RUNNER_TEMP/cursor-package.wit"
+          if grep -Eq '^[[:space:]]*import[[:space:]]' "$RUNNER_TEMP/cursor-package.wit"; then
+            echo 'Cursor catalog component must have no imports' >&2
+            exit 1
+          fi
+          grep -Eq '^[[:space:]]*export memeloop:upstream-read/catalog@0[.]1[.]0;' "$RUNNER_TEMP/cursor-package.wit"
+          cd "$ARTIFACT_DIR"
+          sha256sum plugin.json plugin.wasm > SHA256SUMS
+      - name: Upload immutable Cursor package
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
+        with:
+          name: cursor-catalog-package-${{ github.sha }}
+          path: ${{ runner.temp }}/cursor-package/
+          if-no-files-found: error
+          retention-days: 90
