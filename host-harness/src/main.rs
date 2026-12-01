@@ -118,6 +118,24 @@ fn public_size_fixture(source: &str, bytes: Vec<u8>, near_cap: bool) -> Vec<u8> 
             94_758
         },
         "aixhan" => {
+            if !near_cap {
+                let timeline = value["providerTimelines"][0].clone();
+                value["providerTimelines"] = json!((0..22).map(|i| {
+                    let mut timeline = timeline.clone();
+                    let mut item = timeline["items"][0].clone();
+                    item["id"] = json!(format!("synthetic-{i:02}"));
+                    item["endpoint"] = json!("https://example.test/api");
+                    timeline["items"] = json!((0..60).map(|j| {
+                        let mut sample = item.clone();
+                        let second = (i * 45 + j) % 983;
+                        sample["checkedAt"] = json!(format!("2026-09-07T15:{:02}:{:02}+08:00", 20 + second / 60, second % 60));
+                        sample
+                    }).collect::<Vec<_>>());
+                    timeline["latest"] = timeline["items"][59].clone();
+                    timeline
+                }).collect::<Vec<_>>());
+                441_710
+            } else {
             let timeline = value["providerTimelines"][0].clone();
             value["providerTimelines"] = json!((0..14).map(|i| {
                 let mut t = timeline.clone();
@@ -127,7 +145,8 @@ fn public_size_fixture(source: &str, bytes: Vec<u8>, near_cap: bool) -> Vec<u8> 
                 t["latest"] = item;
                 t
             }).collect::<Vec<_>>());
-            if near_cap {950_000} else {275_580}
+            950_000
+            }
         },
         _ => return bytes,
     };
@@ -203,6 +222,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if mode == "best_after_24" { assert_eq!(snapshot["sources"][0]["rows"][0]["model"], "last-best"); }
         if mode == "public_sizes" {
             assert!(snapshot["sources"].as_array().unwrap().iter().all(|source| source["status"] == "ok"));
+            let health = &snapshot["sources"][2];
+            assert_eq!(health["rows"].as_array().unwrap().len(), 22);
+            assert!(health["rows"].as_array().unwrap().iter().all(|row| row["sample5At"].is_string()));
             let frontier_rows = snapshot["sources"][3]["rows"].as_array().unwrap();
             assert_eq!(frontier_rows.len(), 33);
             let expected = [("Synthetic model 32", 32.3 / 100.0), ("Synthetic model 01", 0.6 / 100.0), ("Synthetic model 00", 0.0)];
@@ -300,7 +322,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write("component-bounds.json", serde_json::to_vec_pretty(&json!({
         "fuel":FUEL,"fixture_fuel_used":fuel_used,"measurements":measurements,"requires_service_data_fuel":100000000,"memory_bytes":MEMORY,"timeout_millis":TIMEOUT.as_millis(),
         "epoch_tick_millis":10,"body_limit":BODY_LIMIT,"shared_collect_normalize_budget":true,
-        "robots_html_over_text_limit":true,"html_robots_content_length":916003,"html_robots_gets":0,"head_405_501_fallback":true,"public_response_sizes":[94758,275580,471098],"robots_text_over_limit_rejected":true,"robots_404_410":true,
+        "robots_html_over_text_limit":true,"html_robots_content_length":916003,"html_robots_gets":0,"head_405_501_fallback":true,"public_response_sizes":[94758,441710,471098],"robots_text_over_limit_rejected":true,"robots_404_410":true,
         "mixed_offset_ordering":true,"robots_denied_data_requests":0,"http_envelope_negatives":true
     }))?)?;
     println!("actual bounded Wasmtime component: fixture fuel {fuel_used}/{FUEL}, mixed offsets, robots zero data requests, envelope failures");

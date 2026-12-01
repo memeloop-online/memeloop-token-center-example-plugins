@@ -26,7 +26,10 @@ fn date(value: &Value) -> Option<String> {
     DateTime::parse_from_rfc3339(value.as_str()?).ok().map(|v| v.with_timezone(&chrono::Utc).to_rfc3339_opts(SecondsFormat::Millis, true))
 }
 fn text(value: &Value) -> String {
-    value.as_str().unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect::<String>().trim().into()
+    clean_text(value.as_str())
+}
+fn clean_text(value: Option<&str>) -> String {
+    value.unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect::<String>().trim().into()
 }
 fn num(value: &Value) -> Value {
     value.as_f64().filter(|v| v.is_finite()).map_or(Value::Null, |v| json!(v))
@@ -40,19 +43,17 @@ fn fraction(value: &Value) -> Option<f64> {
 fn bounded(value: &Value, max: f64) -> Value {
     value.as_f64().filter(|v| *v >= 0.0 && *v <= max).map_or(Value::Null, |v| json!(v))
 }
-// Discard unrelated top-level AixHan fields during decoding. Large public
-// availability/trend sections do not belong to the provider probe adapter.
-#[derive(Deserialize)]
-struct AixHanPayload {
-    #[serde(rename = "providerTimelines")]
-    provider_timelines: Value,
-}
+mod aixhan;
+
 fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
     if source.normalizer == "aixhan_v1" {
-        let data: AixHanPayload = serde_json::from_slice(body).map_err(|error|
-            if error.is_data() { "invalid_payload" } else { "invalid_json" })?;
-        let body = Value::Object(serde_json::Map::from_iter([("providerTimelines".into(), data.provider_timelines)]));
-        return rows(source, &body);
+        // The typed fast path ignores fields outside the projection. If an
+        // individual field changes type, preserve the tolerant legacy parsing.
+        match serde_json::from_slice(body) {
+            Ok(data) => return aixhan::rows(data),
+            Err(error) if !error.is_data() => return Err("invalid_json".into()),
+            Err(_) => {}
+        }
     }
     let body: Value = serde_json::from_slice(body).map_err(|_| "invalid_json")?;
     rows(source, &body)
