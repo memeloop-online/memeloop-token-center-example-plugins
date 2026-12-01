@@ -17,7 +17,7 @@ describe('host HTTP adapter', () => {
       const response = await fetch(`http://127.0.0.1:${address.port}/api/health-intelligence`);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('application/json');
-      expect((await response.json() as { sources: unknown[] }).sources).toHaveLength(3);
+      expect((await response.json() as { sources: unknown[] }).sources).toHaveLength(4);
       expect(await fetch(`http://127.0.0.1:${address.port}/api/health-intelligence?target=https://evil.example`)).toMatchObject({ status: 404 });
       expect(await fetch(`http://127.0.0.1:${address.port}/api/health-intelligence`, { method: 'POST' })).toMatchObject({ status: 404 });
     } finally {

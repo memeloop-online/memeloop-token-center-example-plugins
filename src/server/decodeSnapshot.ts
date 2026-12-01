@@ -7,7 +7,7 @@ import type {
   SourceSnapshot,
 } from '../shared/types.js';
 import { isSourceId, type SourceRow } from '../shared/types.js';
-import { MAX_SOURCES, MAX_ROWS, MAX_CLOCK_SKEW_MS } from '../shared/limits.js';
+import { MAX_SOURCES, maxSourceRows, MAX_CLOCK_SKEW_MS } from '../shared/limits.js';
 import { scalarRow } from '../shared/rows.js';
 import { refreshSourceStatus } from '../shared/freshness.js';
 
@@ -112,7 +112,7 @@ const rowDecoders: Record<string, (value: unknown) => SourceRow | null> = {
 function source(value: unknown): SourceSnapshot | null {
   const candidate = record(value);
   if (!candidate || typeof candidate.id !== 'string' || !isSourceId(candidate.id)
-    || !sourceMeta(candidate, candidate.id) || !Array.isArray(candidate.rows) || candidate.rows.length > MAX_ROWS) return null;
+    || !sourceMeta(candidate, candidate.id) || !Array.isArray(candidate.rows) || candidate.rows.length > maxSourceRows(candidate.id)) return null;
   const id = candidate.id;
   const decode = Object.hasOwn(rowDecoders, id) ? rowDecoders[id]! : scalarRow;
   const rows = candidate.rows.map((row) => scalarRow(row) && decode(row));

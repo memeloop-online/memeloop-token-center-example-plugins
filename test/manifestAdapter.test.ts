@@ -36,7 +36,7 @@ describe('core contribution adapter', () => {
     });
     expect(result.serviceData.responseSchema).toMatchObject({ type: 'object' });
     expect(result.serviceData.fallback).toMatchObject({ schemaVersion: 1 });
-    expect(Array.isArray(result.serviceData.fallback.sources) ? result.serviceData.fallback.sources : []).toHaveLength(3);
+    expect(Array.isArray(result.serviceData.fallback.sources) ? result.serviceData.fallback.sources : []).toHaveLength(4);
   });
 
   it('rejects the removed executable/remote UI contract', () => {

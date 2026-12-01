@@ -1,3 +1,4 @@
+import { maxSourceRows } from '../shared/limits.js';
 import type {
   HealthIntelligenceSnapshot,
   SourceId,
@@ -23,6 +24,7 @@ export type FetchFailureCode =
   | 'http_5xx'
   | 'body_too_large'
   | 'not_json'
+  | 'unexpected_content_type'
   | 'invalid_payload'
   | 'robots_denied'
   | 'robots_unavailable';
@@ -179,7 +181,7 @@ async function fetchResponse(
   url: string,
   options: ResolvedSnapshotOptions,
   capBytes: number,
-  acceptedContentType: 'json' | 'robots',
+  acceptedContentType: 'json' | 'html' | 'robots',
 ): Promise<{ response: Response; body: string; attempts: number }> {
   assertExactAllowedOrigin(url, options.allowedOrigins);
   let lastError: SourceFetchError | undefined;
@@ -192,7 +194,7 @@ async function fetchResponse(
         redirect: 'error',
         credentials: 'omit',
         headers: {
-          accept: acceptedContentType === 'json' ? 'application/json' : 'text/plain',
+          accept: acceptedContentType === 'json' ? 'application/json' : acceptedContentType === 'html' ? 'text/html' : 'text/plain',
           'user-agent': USER_AGENT,
         },
         signal: controller.signal,
@@ -217,6 +219,10 @@ async function fetchResponse(
         continue;
       }
       const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+      if (acceptedContentType === 'html' && contentType.split(';', 1)[0]?.trim() !== 'text/html') {
+        await response.body?.cancel();
+        throw new SourceFetchError('unexpected_content_type', 'public leaderboard did not return HTML', false);
+      }
       if (acceptedContentType === 'json' && contentType.includes('text/html')) {
         throw new SourceFetchError('not_json', 'public data endpoint returned HTML', false);
       }
@@ -399,10 +405,12 @@ export class SnapshotService {
           ? 'robots policy disallows this public endpoint'
           : 'robots policy could not be verified', false);
       }
-      const result = await fetchJson(spec.endpoint, this.options);
+      const result = spec.format === 'html'
+        ? await fetchResponse(spec.endpoint, this.options, Math.min(1_048_576, this.options.policy.bodyCapBytes), 'html')
+        : await fetchJson(spec.endpoint, this.options);
       attempts += result.attempts;
       const resultRows = spec.normalize(result.body);
-      const normalized = { ...resultRows, rows: normalizedRows(resultRows.rows) };
+      const normalized = { ...resultRows, rows: normalizedRows(resultRows.rows, maxSourceRows(spec.source)) };
       const completedAt = this.options.now();
       const fetchedAt = completedAt.toISOString();
       this.failures.delete(id);

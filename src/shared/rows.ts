@@ -13,9 +13,9 @@ export function scalarRow(value: unknown): SourceRow | null {
 }
 
 /** All source adapters share the same display boundary before data enters the cache. */
-export function normalizedRows(value: unknown): SourceRow[] {
+export function normalizedRows(value: unknown, limit = MAX_ROWS): SourceRow[] {
   if (!Array.isArray(value)) throw new Error('source rows must be an array');
-  const rows = value.slice(0, MAX_ROWS).map(scalarRow);
+  const rows = value.slice(0, limit).map(scalarRow);
   if (rows.some((row) => row === null)) throw new Error('source row fields must be bounded scalar values');
   return rows as SourceRow[];
 }

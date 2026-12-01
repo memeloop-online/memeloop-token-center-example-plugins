@@ -13,7 +13,7 @@ describe('bounded public source collection', () => {
     const snapshot = await service.read();
     expect(snapshot.schemaVersion).toBe(1);
     expect(snapshot.sources.map((source) => source.status)).toEqual(['ok', 'ok', 'ok']);
-    expect(setup.calls).toHaveLength(6);
+    expect(setup.calls).toHaveLength(8);
     expect(JSON.stringify(snapshot)).not.toContain('comprehensive_points');
     expect(JSON.stringify(snapshot)).not.toContain('providerTimelines');
     expect(JSON.stringify(snapshot)).not.toContain('access_token');

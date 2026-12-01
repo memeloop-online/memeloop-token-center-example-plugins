@@ -1,3 +1,4 @@
+import { FRONTIER_PAGE, FRONTIER_ROBOTS, FRONTIER_LABEL, normalizeFrontierPhysics } from './frontierPhysics.js';
 import type { SourceId, SourceRow } from '../shared/types.js';
 import { isSourceId } from '../shared/types.js';
 import { MAX_SOURCES } from '../shared/limits.js';
@@ -9,6 +10,7 @@ import {
 
 export interface SourceSpec extends FixedEndpoint {
   readonly label: string;
+  readonly format?: 'html';
   readonly dataPath: string;
   readonly normalize: (payload: unknown) => { sourceUpdatedAt: string | null; rows: SourceRow[] };
   /** Source publication/check age only; independent of the 20-minute collection cache limit. */
@@ -45,6 +47,17 @@ const specs: Record<SourceId, SourceSpec> = {
     endpoint: 'https://cdk.aixhan.com/api/public/check-cx/dashboard',
     robotsUrl: 'https://cdk.aixhan.com/robots.txt',
     dataPath: '/api/public/check-cx/dashboard',
+  },
+  frontierphysics: {
+    source: 'frontierphysics',
+    normalize: normalizeFrontierPhysics,
+    format: 'html',
+    maxObservationAgeSeconds: 30 * 86400,
+    label: FRONTIER_LABEL,
+    pageUrl: FRONTIER_PAGE,
+    endpoint: FRONTIER_PAGE,
+    robotsUrl: FRONTIER_ROBOTS,
+    dataPath: '/frontierphysics',
   },
 };
 

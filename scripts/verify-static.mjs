@@ -20,7 +20,7 @@ assert.equal(manifest.wit_version, '0.2.0');
 assert.equal(manifest.wasm, 'plugin.wasm');
 assert.deepEqual(manifest.capabilities, [{
   kind: 'http',
-  allowed_origins: ['https://codexradar.com', 'https://deepswe.datacurve.ai', 'https://cdk.aixhan.com'],
+  allowed_origins: ['https://codexradar.com', 'https://deepswe.datacurve.ai', 'https://cdk.aixhan.com', 'https://www.benchflow.ai'],
 }]);
 assert.equal(manifest.contributions.traffic_policy, false);
 assert.equal(manifest.contributions.request_rewrite, false);
@@ -39,7 +39,7 @@ assert.equal(endpoint.cache_ttl_seconds, 300);
 assert.equal(endpoint.timeout_millis, 30000);
 assert.equal(endpoint.max_body_bytes, 1_048_576);
 assert.equal(endpoint.fallback.schemaVersion, 1);
-assert.deepEqual(endpoint.fallback.sources.map((source) => source.id), ['codexradar', 'deepswe', 'aixhan']);
+assert.deepEqual(endpoint.fallback.sources.map((source) => source.id), ['codexradar', 'deepswe', 'aixhan', 'frontierphysics']);
 assert(endpoint.fallback.sources.every((source) => source.status === 'error' && source.rows.length === 0));
 
 const tab = manifest.contributions.operator_ui[0];

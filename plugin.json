@@ -9,7 +9,8 @@
       "allowed_origins": [
         "https://codexradar.com",
         "https://deepswe.datacurve.ai",
-        "https://cdk.aixhan.com"
+        "https://cdk.aixhan.com",
+        "https://www.benchflow.ai"
       ]
     }
   ],
@@ -115,7 +116,7 @@
                 },
                 "rows": {
                   "type": "array",
-                  "maxItems": 24,
+                  "maxItems": 64,
                   "items": {
                     "type": "object",
                     "required": [
@@ -190,6 +191,19 @@
               "error": "service unavailable",
               "rows": [],
               "maxObservationAgeSeconds": 1200
+            },
+            {
+              "id": "frontierphysics",
+              "label": "前沿物理题评测",
+              "pageUrl": "https://www.benchflow.ai/frontierphysics",
+              "endpoint": "https://www.benchflow.ai/frontierphysics",
+              "status": "error",
+              "fetchedAt": "1970-01-01T00:00:00.000Z",
+              "sourceUpdatedAt": null,
+              "attempts": 0,
+              "error": "service unavailable",
+              "rows": [],
+              "maxObservationAgeSeconds": 2592000
             }
           ]
         },
@@ -231,6 +245,16 @@
                 "dataPath": "/api/public/check-cx/dashboard",
                 "maxObservationAgeSeconds": 1200,
                 "normalizer": "aixhan_v1"
+              },
+              {
+                "source": "frontierphysics",
+                "label": "前沿物理题评测",
+                "pageUrl": "https://www.benchflow.ai/frontierphysics",
+                "endpoint": "https://www.benchflow.ai/frontierphysics",
+                "robotsUrl": "https://www.benchflow.ai/robots.txt",
+                "dataPath": "/frontierphysics",
+                "maxObservationAgeSeconds": 2592000,
+                "normalizer": "frontierphysics_v1"
               }
             ]
           }

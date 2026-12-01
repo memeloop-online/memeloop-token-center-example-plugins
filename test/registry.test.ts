@@ -23,7 +23,7 @@ describe('source extensions and snapshot freshness', () => {
         : fixtures.fetch(url, init),
     });
     const result = decodeSnapshot(await service.read(), fixedNow().getTime());
-    expect(result.sources.map((source) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan', extra.source]);
+    expect(result.sources.map((source) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan', 'frontierphysics', extra.source]);
     expect(result.sources[3]?.rows[0]).toMatchObject({ model: 'Model A', score: 82 });
   });
 

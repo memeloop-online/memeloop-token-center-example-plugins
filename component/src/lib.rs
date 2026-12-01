@@ -3,6 +3,7 @@ use chrono::{DateTime, SecondsFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 wit_bindgen::generate!({ path: "../wit", world: "service-data-plugin" });
+mod frontier;
 struct Collector;
 export!(Collector);
 
@@ -174,8 +175,8 @@ fn host_failure(error: String) -> &'static str {
         _ => "network",
     }
 }
-fn request(url: &str, robots: bool, attempts: &mut u32) -> Result<(Vec<u8>, Option<String>), String> {
-    let headers = json!({"accept":if robots {"text/plain"} else {"application/json"},
+fn request(url: &str, robots: bool, html: bool, attempts: &mut u32) -> Result<(Vec<u8>, Option<String>), String> {
+    let headers = json!({"accept":if robots {"text/plain"} else if html {"text/html"} else {"application/json"},
         "user-agent":"mtc-health-intelligence/1.3.2 (public-readonly)"}).to_string();
     if robots {
         // Metadata-only preflight avoids downloading HTML app shells as robots text.
@@ -201,7 +202,9 @@ fn request(url: &str, robots: bool, attempts: &mut u32) -> Result<(Vec<u8>, Opti
     if robots && (status == 404 || status == 410) { return Ok((vec![],None)); }
     if !(200..300).contains(&status) { return Err("http_status".into()); }
     let content_type = envelope.headers["content-type"].as_str().unwrap_or("").to_lowercase();
-    if content_type.contains("text/html") {
+    if html {
+        if content_type.split(';').next().map(str::trim) != Some("text/html") { return Err("content_type".into()); }
+    } else if content_type.contains("text/html") {
         if robots { return Ok((vec![],None)); }
         return Err("content_type".into());
     }
@@ -226,6 +229,9 @@ const SOURCE_ERRORS: &[&str] = &["network", "network_destination", "network_requ
 // Rebuild only the bounded canonical rows through the same normalizers. Equality
 // rejects extra fields, altered keys, out-of-range numbers and unsorted rows.
 fn valid_compact_rows(source: &Source, value: &CompactSource) -> bool {
+    if source.normalizer == "frontierphysics_v1" {
+        return frontier::valid(&value.rows, value.source_updated_at.as_deref());
+    }
     if value.rows.len() > 24 { return false; }
     let input: Vec<Value> = value.rows.iter().map(|r| match source.normalizer.as_str() {
         "codexradar_v1" => json!({"model":r["model"],"effort":r["effort"],"iq":r["iq"],
@@ -260,12 +266,17 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
         for source in config.sources {
             let mut attempts = 0;
             let result = (|| -> Result<_, String> {
-                let (robots,_) = request(&source.robots_url,true,&mut attempts)?;
+                let (robots,_) = request(&source.robots_url,true,false,&mut attempts)?;
                 if !robots_allowed(std::str::from_utf8(&robots).map_err(|_| "robots_unavailable")?,&source.data_path) { return Err("robots_denied".into()); }
-                let (body,fetched) = request(&source.endpoint,false,&mut attempts)?;
+                let html = source.normalizer == "frontierphysics_v1";
+                let (body,fetched) = request(&source.endpoint,false,html,&mut attempts)?;
                 let fetched = fetched.ok_or("missing_source_date")?;
-                let body: Value = serde_json::from_slice(&body).map_err(|_| "invalid_json")?;
-                let (updated, rows) = rows(&source,&body)?;
+                let (updated, rows) = if html {
+                    frontier::read(std::str::from_utf8(&body).map_err(|_| "invalid_payload")?)?
+                } else {
+                    let body: Value = serde_json::from_slice(&body).map_err(|_| "invalid_json")?;
+                    rows(&source,&body)?
+                };
                 Ok((fetched,updated,rows))
             })();
             let value = match result {
