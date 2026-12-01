@@ -62,8 +62,9 @@ impl memeloop::token_center::host::Host for State {
             let row = "<div class=\"lb-c\" role=\"row\">";
             let row_pad = format!("{row}<!--{}-->", "x".repeat(5_800));
             let board = fixture.replace(row, &row_pad);
-            assert!(board.len() < SIZE - 31);
-            let prefix = "x".repeat(SIZE - board.len() - 31);
+            let overhead = "<html><body><!----></body></html>".len();
+            assert!(board.len() < SIZE - overhead);
+            let prefix = "x".repeat(SIZE - board.len() - overhead);
             let document = format!("<html><body><!--{prefix}-->{board}</body></html>");
             assert_eq!(document.len(), SIZE);
             bytes = document.into_bytes();
