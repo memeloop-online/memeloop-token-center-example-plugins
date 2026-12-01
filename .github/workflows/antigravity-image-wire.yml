@@ -41,6 +41,35 @@ jobs:
           cd "$RUNNER_TEMP/antigravity-contract-host"
           cargo test --locked --lib plugin_image_uses_shared_submission_without_retained_replay
           cargo test --locked --lib signed_manifest_projection_stays_stable_and_detects_asset_changes
+      - name: Verify old activation and candidate pin against one database
+        env:
+          MTC_IMAGE_WIRE_PACKAGE: ${{ github.workspace }}/plugin-sources/google-antigravity
+          MTC_UPGRADE_ROOT: ${{ runner.temp }}/antigravity-upgrade-state
+        run: |
+          mkdir -p "$MTC_UPGRADE_ROOT"
+          HOST="$RUNNER_TEMP/antigravity-contract-host"
+          OLD=b33a83db65035a196157958d30c81e62b8985493
+          git -C "$HOST" fetch --depth=1 origin "$OLD"
+          git -C "$HOST" worktree add "$RUNNER_TEMP/antigravity-old-host" "$OLD"
+          for CHECKOUT in "$HOST" "$RUNNER_TEMP/antigravity-old-host"; do
+            cp scripts/antigravity-upgrade-contract.rs "$CHECKOUT/src/plugin/application/upgrade_contract_fixture.rs"
+            printf '\n#[cfg(test)]\nmod upgrade_contract_fixture;\n' >> "$CHECKOUT/src/plugin/application.rs"
+            if [ ! -d "$CHECKOUT/.plugin-examples" ]; then
+              cp -a "$HOST/.plugin-examples" "$CHECKOUT/.plugin-examples"
+            fi
+          done
+          cd "$RUNNER_TEMP/antigravity-old-host"
+          MTC_UPGRADE_PHASE=old-publish cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$HOST"
+          MTC_UPGRADE_PHASE=candidate-verify cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$RUNNER_TEMP/antigravity-old-host"
+          MTC_UPGRADE_PHASE=old-readback cargo test --locked --lib antigravity_cross_host_revision_contract
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
+        if: always()
+        with:
+          name: antigravity-upgrade-receipts-${{ github.sha }}
+          path: ${{ runner.temp }}/antigravity-upgrade-state/*.json
+          if-no-files-found: warn
       - name: Assemble the validated package for review
         run: |
           mkdir -p dist/antigravity-image-wire
