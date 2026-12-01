@@ -159,13 +159,14 @@ export function readHealthIntelligenceManifest(manifest: unknown): HealthIntelli
     || !Array.isArray(uiEntries) || uiEntries.length !== 1) {
     throw new ManifestContractError('manifest must expose service data feeds and one operator_ui tab');
   }
-  const endpoints = serviceEntries.map(serviceData);
+  const endpoints = serviceEntries.map(object);
   const contribution = tab(uiEntries[0]);
-  const endpoint = endpoints.find(candidate => candidate.id === contribution.dataEndpoint);
-  if (!endpoint || new Set(endpoints.map(candidate => candidate.id)).size !== endpoints.length) {
-    throw new ManifestContractError('operator_ui data_endpoint must reference service_data');
+  const endpointIds = endpoints.map(candidate => string(candidate?.id));
+  if (endpointIds.some(id => !id) || new Set(endpointIds).size !== endpoints.length) {
+    throw new ManifestContractError('service_data feeds must have unique IDs');
   }
-  return { serviceData: endpoint, tab: contribution };
+  const primary = endpoints.find(candidate => candidate?.id === contribution.dataEndpoint);
+  return { serviceData: serviceData(primary), tab: contribution };
 }
 
 /** Backwards-friendly name for callers that only need the Monitoring tab. */

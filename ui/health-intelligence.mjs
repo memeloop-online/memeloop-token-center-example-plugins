@@ -393,7 +393,7 @@ export function activateOperatorUi(host) {
           if (active) setLoads(current => ({ ...current, [endpoint]: { ...current[endpoint], ...patch } }));
         };
         update({ loading: true, failure: null });
-        props.api.loadServiceData(endpoint, controller.signal).then((response) => {
+        Promise.resolve().then(() => active ? props.api.loadServiceData(endpoint, controller.signal) : null).then((response) => {
           if (!active) return;
           const data = runtimeSnapshot(response, Date.now(), endpoint);
           const captured = data.generatedAt === null ? null : response.provenance?.fetched_at;
