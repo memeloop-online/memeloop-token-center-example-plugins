@@ -1,10 +1,7 @@
 name: Antigravity image wire package
 
-on:
-  pull_request:
-    paths:
-      - 'plugin-sources/google-antigravity/**'
-      - '.github/workflows/antigravity-image-wire.yml'
+"on":
+  workflow_call:
   workflow_dispatch:
 
 permissions:
