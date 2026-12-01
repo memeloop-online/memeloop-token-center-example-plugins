@@ -19,3 +19,14 @@ reference](https://github.com/router-for-me/CLIProxyAPI/blob/52532d8f3d082d21360
 The [CPA OAuth reference](https://github.com/router-for-me/CLIProxyAPI/blob/52532d8f3d082d21360a192c6d76c8783847de97/internal/auth/antigravity/auth.go#L1195)
 documents S256 and the token exchange. The release workflow's synthetic data
 uses local fixture credentials and never contacts an upstream account.
+
+### Read-only catalog declaration (0.3.0)
+
+`catalog-wire.json` declares the fixed model-list POST and response projection.
+Its SHA-256 digest is included in the manifest approval projection. This source
+change does not activate a host consumer or constitute a production signature.
+The host must validate the account origin and supply authentication and the
+existing project; the declaration grants no arbitrary network, onboarding or
+quota operation. Model IDs use UTF-8 byte bounds and case-sensitive `image`
+matching. The 4,096-entry bound applies before filtering and the response limit
+is exactly 1,048,576 bytes. Offline CI covers malformed responses and boundaries.

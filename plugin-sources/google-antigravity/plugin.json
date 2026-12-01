@@ -1,6 +1,6 @@
 {
   "id": "google-antigravity",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "wit_version": "0.2.0",
   "wasm": null,
   "capabilities": [],
@@ -85,6 +85,9 @@
           "$defs": {
             "image-wire-asset": {
               "const": "sha256:e7f8d80ae972a45b163c93e40644b6079ce6adb12952210ea817e6fee273d229"
+            },
+            "catalog-wire-asset": {
+              "const": "sha256:2e7660ac1c304fbabb143a1af3b919b406ff0d17c19b595091f52d7d60af853d"
             }
           }
         },

@@ -1,0 +1,18 @@
+name: Antigravity catalog declaration
+on:
+  pull_request:
+    paths:
+      - plugin-sources/google-antigravity/**
+      - scripts/antigravity-catalog-contract.mjs
+      - .github/workflows/antigravity-catalog.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: node scripts/antigravity-catalog-contract.mjs
