@@ -55,8 +55,18 @@ impl memeloop::token_center::host::Host for State {
             bytes = vec![b'x'; if self.mode == "robots_html_large" {916_003} else {65_537}];
         }
         if frontier && !robots && self.mode == "public_sizes" {
-            // Published HTML size, without archiving the upstream page or its code.
-            bytes.resize(471_098, b' ');
+            // Synthetic document at published size. Force the scanner through a
+            // pre-board section and through padding within every leaderboard row.
+            const SIZE: usize = 471_098;
+            let fixture = std::str::from_utf8(&bytes).unwrap();
+            let row = "<div class=\"lb-c\" role=\"row\">";
+            let row_pad = format!("{row}<!--{}-->", "x".repeat(5_800));
+            let board = fixture.replace(row, &row_pad);
+            assert!(board.len() < SIZE - 31);
+            let prefix = "x".repeat(SIZE - board.len() - 31);
+            let document = format!("<html><body><!--{prefix}-->{board}</body></html>");
+            assert_eq!(document.len(), SIZE);
+            bytes = document.into_bytes();
         } else if !frontier && !robots && matches!(self.mode, "public_sizes" | "near_cap") {
             bytes = public_size_fixture(source["source"].as_str().unwrap(), bytes, self.mode == "near_cap");
         }
@@ -190,6 +200,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if mode == "best_after_24" { assert_eq!(snapshot["sources"][0]["rows"][0]["model"], "last-best"); }
+        if mode == "public_sizes" {
+            assert!(snapshot["sources"].as_array().unwrap().iter().all(|source| source["status"] == "ok"));
+            let frontier_rows = snapshot["sources"][3]["rows"].as_array().unwrap();
+            assert_eq!(frontier_rows.len(), 33);
+            let expected = [("Synthetic model 32", 32.3 / 100.0), ("Synthetic model 01", 0.6 / 100.0), ("Synthetic model 00", 0.0)];
+            for (name, pass) in expected {
+                let row = frontier_rows.iter().find(|r| r["model"] == name).unwrap();
+                assert!((row["passRate"].as_f64().unwrap() - pass).abs() < 1e-12);
+                assert_eq!(row["scheduledRuns"], 168);
+            }
+        }
         if mode.starts_with("frontier_") {
             assert_eq!(snapshot["sources"][3]["error"], if mode == "frontier_content" { "content_type" } else { "invalid_payload" });
             assert!(snapshot["sources"][3]["rows"].as_array().unwrap().is_empty());

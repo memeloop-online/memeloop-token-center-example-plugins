@@ -128,6 +128,8 @@ function source(value: unknown): SourceSnapshot | null {
   const decode = Object.hasOwn(rowDecoders, id) ? rowDecoders[id]! : scalarRow;
   const rows = candidate.rows.map((row) => scalarRow(row) && decode(row));
   if (rows.some((row) => row === null)) return null;
+  if (id === 'frontierphysics' && candidate.status === 'error'
+    && (candidate.sourceUpdatedAt !== null || rows.length !== 0)) return null;
   if (id === 'frontierphysics' && candidate.status !== 'error') {
     if (typeof candidate.sourceUpdatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/.test(candidate.sourceUpdatedAt)
       || new Date(candidate.sourceUpdatedAt).toISOString() !== candidate.sourceUpdatedAt

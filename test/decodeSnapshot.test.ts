@@ -15,6 +15,18 @@ describe('published snapshot decoder', () => {
     expect(decodeSnapshot(snapshot, fixedNow().getTime())).toEqual(snapshot);
   });
 
+  it('rejects FrontierPhysics scores or audit dates in a failed collection', async () => {
+    const setup = fixtureFetch();
+    const snapshot = await new SnapshotService({ fetch: setup.fetch, now: fixedNow }).read();
+    const frontier = snapshot.sources.find(source => source.id === 'frontierphysics')!;
+    frontier.status = 'error';
+    expect(() => decodeSnapshot(snapshot, fixedNow().getTime())).toThrow(SnapshotDecodeError);
+    frontier.rows = [];
+    expect(() => decodeSnapshot(snapshot, fixedNow().getTime())).toThrow(SnapshotDecodeError);
+    frontier.sourceUpdatedAt = null;
+    expect(decodeSnapshot(snapshot, fixedNow().getTime()).sources.at(-1)?.status).toBe('error');
+  });
+
   it('rejects a row type assigned to the wrong source', async () => {
     const setup = fixtureFetch();
     const snapshot = await new SnapshotService({
