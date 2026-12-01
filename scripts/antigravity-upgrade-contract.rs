@@ -40,7 +40,7 @@ async fn antigravity_cross_host_revision_contract() {
     let pin = authority.pin().await.unwrap();
     let expected: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("receipt.json")).unwrap()).unwrap();
     assert_eq!(serde_json::to_value(&pin.receipt).unwrap(), expected);
-    assert_eq!(pin.receipt.revision, 1);
+    assert_eq!(pin.receipt.revision, expected["revision"].as_i64().unwrap());
     assert_eq!(pin.receipt.inventory_id, "antigravity-upgrade");
     if phase == "candidate-verify" {
         let asset = package.join("image-wire.json");
@@ -54,7 +54,23 @@ async fn antigravity_cross_host_revision_contract() {
         std::fs::write(&asset, original).unwrap();
         authority.stage("antigravity-upgrade").await.unwrap();
     }
+    if phase == "candidate-publish" || phase == "candidate-rollback" {
+        let receipt = if phase == "candidate-publish" {
+            authority.stage("antigravity-upgrade").await.unwrap();
+            authority.publish(PublishApplicationPlugin {
+                inventory_id: "antigravity-upgrade".into(), expected_revision: 1,
+            }, "upgrade-contract-second-publish").await.unwrap()
+        } else {
+            authority.rollback(RollbackApplicationPlugin {
+                target_revision: 1, expected_revision: 2,
+            }, "upgrade-contract-rollback").await.unwrap()
+        };
+        assert_eq!(receipt.revision, if phase == "candidate-publish" { 2 } else { 3 });
+        if phase == "candidate-rollback" { assert_eq!(receipt.reason, "rollback"); }
+        assert_eq!(serde_json::to_value(&authority.pin().await.unwrap().receipt).unwrap(), serde_json::to_value(&receipt).unwrap());
+        std::fs::write(root.join("receipt.json"), serde_json::to_vec(&receipt).unwrap()).unwrap();
+    }
     std::fs::write(root.join(format!("{phase}.json")), serde_json::to_vec(&json!({
-        "phase":phase,"receipt":expected,"scope":"local host-approved fixture; no production signature"
+        "phase":phase,"receipt":serde_json::from_slice::<serde_json::Value>(&std::fs::read(root.join("receipt.json")).unwrap()).unwrap(),"scope":"local host-approved fixture; no production signature"
     })).unwrap()).unwrap();
 }

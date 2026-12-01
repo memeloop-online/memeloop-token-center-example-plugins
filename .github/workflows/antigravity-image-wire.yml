@@ -64,6 +64,15 @@ jobs:
           MTC_UPGRADE_PHASE=candidate-verify cargo test --locked --lib antigravity_cross_host_revision_contract
           cd "$RUNNER_TEMP/antigravity-old-host"
           MTC_UPGRADE_PHASE=old-readback cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$HOST"
+          MTC_UPGRADE_PHASE=candidate-publish cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$RUNNER_TEMP/antigravity-old-host"
+          MTC_UPGRADE_PHASE=old-read-revision-two cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$HOST"
+          MTC_UPGRADE_PHASE=candidate-rollback cargo test --locked --lib antigravity_cross_host_revision_contract
+          MTC_UPGRADE_PHASE=candidate-read-rollback cargo test --locked --lib antigravity_cross_host_revision_contract
+          cd "$RUNNER_TEMP/antigravity-old-host"
+          MTC_UPGRADE_PHASE=old-read-rollback cargo test --locked --lib antigravity_cross_host_revision_contract
       - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
         if: always()
         with:
