@@ -121,8 +121,10 @@ mod tests {
 
     #[test]
     fn installer_pin_and_publisher_share_exact_cosign_contract() {
-        let record: Value =
-            serde_json::from_str(include_str!("../test-fixtures/legacy-publication/oci-release.json")).unwrap();
+        let record: Value = serde_json::from_str(include_str!(
+            "../test-fixtures/legacy-publication/oci-release.json"
+        ))
+        .unwrap();
         let installer = &record["installer"];
         assert_eq!(
             installer["source_revision"],
@@ -246,7 +248,26 @@ mod tests {
         }
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
+        struct LegacyMapping {
+            schema: String,
+            oauth_driver: String,
+            provider_driver: String,
+            identity_pointer: String,
+            original_client: OriginalClient,
+            original_refresh_url: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct OriginalClient {
+            client_id: String,
+            redirect_uri: String,
+            scopes: Vec<String>,
+            client_secret: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
         struct AuthorizationCode {
+            legacy_credentials: Vec<LegacyMapping>,
             token_encoding: TokenEncoding,
             include_state: bool,
             client_default: PublicClient,
@@ -261,6 +282,28 @@ mod tests {
         let parsed: AuthorizationCode = serde_json::from_value(declaration.clone()).unwrap();
         assert!(matches!(parsed.token_encoding, TokenEncoding::Json));
         assert!(parsed.include_state);
+        assert_eq!(parsed.legacy_credentials.len(), 1);
+        let legacy = &parsed.legacy_credentials[0];
+        assert_eq!(legacy.schema, "anthropic-claude-oauth-v1");
+        assert_eq!(legacy.provider_driver, "anthropic-claude");
+        assert_eq!(legacy.oauth_driver, "anthropic_claude_manual_pkce");
+        assert_eq!(legacy.identity_pointer, "/account_id");
+        assert_eq!(legacy.original_refresh_url, adapter["refresh_url"]);
+        assert_eq!(
+            legacy.original_client.client_id,
+            parsed.client_default.client_id
+        );
+        assert_eq!(
+            legacy.original_client.redirect_uri,
+            parsed.client_default.redirect_uri
+        );
+        assert_eq!(legacy.original_client.scopes, parsed.client_default.scopes);
+        assert!(legacy.original_client.client_secret.is_none());
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../test-fixtures/legacy-publication/legacy-credential-mapping.json"
+        ))
+        .unwrap();
+        assert_eq!(declaration["legacy_credentials"][0], fixture);
         assert_eq!(
             parsed.client_default.client_id,
             "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
