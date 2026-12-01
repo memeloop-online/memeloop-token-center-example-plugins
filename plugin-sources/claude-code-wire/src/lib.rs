@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn installer_pin_and_publisher_share_exact_cosign_contract() {
         let record: Value =
-            serde_json::from_str(include_str!("../.github/oci-release.json")).unwrap();
+            serde_json::from_str(include_str!("../test-fixtures/legacy-publication/oci-release.json")).unwrap();
         let installer = &record["installer"];
         assert_eq!(
             installer["source_revision"],
@@ -148,7 +148,7 @@ mod tests {
             publisher,
             evidence,
             include_str!("../scripts/oci/prepare.sh"),
-            include_str!("../.github/workflows/publish-oci.yml"),
+            include_str!("../test-fixtures/legacy-publication/publish-oci.yml"),
         ] {
             assert!(!consumer.contains("v3.1.3-mtc."));
             assert!(!consumer.contains("2cd0580f6546044dcb40f06ecf53b4271bba5bde"));
