@@ -180,14 +180,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let component = Component::from_file(&engine, "plugin.wasm")?;
     let mut linker = Linker::<State>::new(&engine);
     ServiceDataPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
-    let input = include_str!("../../component/sources.json");
+
     let allow = "User-agent: *\nAllow: /\n";
     let mut fuel_used = 0;
     let mut measurements = Vec::new();
     let mut snapshots = Vec::new();
     let manifest: Value = serde_json::from_str(include_str!("../../plugin.json"))?;
+    let endpoints = manifest["contributions"]["service_data"].as_array().unwrap();
+    let input = &endpoints[0]["component_adapter"]["config"].to_string();
+    let frontier_input = &endpoints[1]["component_adapter"]["config"].to_string();
     assert_eq!(manifest["contributions"]["service_data"][0]["timeout_millis"], TIMEOUT.as_millis() as u64);
-    for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "best_after_24", "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "frontier_content", "frontier_date", "frontier_interval", "robots_denied_one", "body_cap"] {
+    for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "best_after_24", "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "robots_denied_one", "body_cap"] {
         println!("bounded component scenario: {mode}");
         let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
         let guest = bindings.memeloop_token_center_service_data_v1();
@@ -196,15 +199,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(collected.len() <= BODY_LIMIT);
         assert!(collected.len() < 65_536, "compact boundary must not contain raw source bodies");
         let no_robots_get = matches!(mode, "robots_missing" | "robots_gone" | "robots_html_large");
-        assert_eq!(store.data().data_calls, if mode == "robots_denied_one" {3} else {4});
-        assert_eq!(store.data().robots_gets, if no_robots_get {0} else {4});
-        assert_eq!(store.data().calls, if no_robots_get {8} else if mode == "robots_denied_one" {11} else {12});
+        assert_eq!(store.data().data_calls, if mode == "robots_denied_one" {2} else {3});
+        assert_eq!(store.data().robots_gets, if no_robots_get {0} else {3});
+        assert_eq!(store.data().calls, if no_robots_get {6} else if mode == "robots_denied_one" {8} else {9});
         let normalized = guest.call_normalize(&mut store, "health-snapshot-v1", input, &collected)?.expect("bounded real component normalize");
         assert!(normalized.len() <= BODY_LIMIT);
         assert!(Instant::now() < store.data().deadline);
         let snapshot: Value = serde_json::from_str(&normalized)?;
         snapshots.push(snapshot.clone());
-        assert_eq!(snapshot["sources"].as_array().unwrap().len(), 4);
+        assert_eq!(snapshot["sources"].as_array().unwrap().len(), 3);
         let full_fuel = FUEL - store.get_fuel()?;
         measurements.push(json!({"scenario":mode,"collect_fuel":collect_fuel,"normalize_fuel":full_fuel-collect_fuel,"full_fuel":full_fuel,"compact_bytes":collected.len()}));
         println!("scenario {mode}: collect {collect_fuel}, full {full_fuel}/{FUEL}");
@@ -225,23 +228,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let health = &snapshot["sources"][2];
             assert_eq!(health["rows"].as_array().unwrap().len(), 22);
             assert!(health["rows"].as_array().unwrap().iter().all(|row| row["sample5At"].is_string()));
-            let frontier_rows = snapshot["sources"][3]["rows"].as_array().unwrap();
-            assert_eq!(frontier_rows.len(), 33);
-            let expected = [("Synthetic model 32", 32.3 / 100.0), ("Synthetic model 01", 0.6 / 100.0), ("Synthetic model 00", 0.0)];
-            for (name, pass) in expected {
-                let row = frontier_rows.iter().find(|r| r["model"] == name).unwrap();
-                assert!((row["passRate"].as_f64().unwrap() - pass).abs() < 1e-12);
-                assert_eq!(row["scheduledRuns"], 168);
-            }
-        }
-        if mode.starts_with("frontier_") {
-            assert_eq!(snapshot["sources"][3]["error"], if mode == "frontier_content" { "content_type" } else { "invalid_payload" });
-            assert!(snapshot["sources"][3]["rows"].as_array().unwrap().is_empty());
         }
         if mode == "fixture" {
-            let physics = &snapshot["sources"][3];
-            assert_eq!(physics["sourceUpdatedAt"], "2026-09-07T00:00:00.000Z");
-            assert_eq!(physics["rows"].as_array().unwrap().len(), 33);
             fuel_used = FUEL - store.get_fuel()?;
             std::fs::write("component-snapshot.json", normalized)?;
         }
@@ -254,6 +242,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(row["status"], "error");
             assert_eq!(row["checkedAt"], "2026-09-07T08:00:00.000Z");
         }
+    }
+    let frontier_timeout = Duration::from_millis(endpoints[1]["timeout_millis"].as_u64().unwrap());
+    assert_eq!(frontier_timeout, Duration::from_secs(12));
+    for mode in ["fixture", "public_sizes", "frontier_content", "frontier_date", "frontier_interval", "timeout"] {
+        let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
+        store.set_epoch_deadline(frontier_timeout.as_millis().div_ceil(EPOCH_TICK.as_millis()) as u64);
+        store.data_mut().deadline = if mode == "timeout" { Instant::now() } else { Instant::now() + frontier_timeout };
+        let guest = bindings.memeloop_token_center_service_data_v1();
+        let wrong = guest.call_collect(&mut store, "health-three-source-v1", frontier_input)?.unwrap_err();
+        assert_eq!(wrong, "invalid_collector");
+        assert_eq!(store.data().calls, 0);
+        let collected = guest.call_collect(&mut store, "frontierphysics-v1", frontier_input)?;
+        if mode == "timeout" || mode.starts_with("frontier_") {
+            assert_eq!(collected.unwrap_err(), "all_sources_failed");
+            continue;
+        }
+        let collected = collected.expect("independent FrontierPhysics response");
+        let collect_fuel = FUEL - store.get_fuel()?;
+        assert!(guest.call_normalize(&mut store, "health-snapshot-v1", input, &collected)?.is_err());
+        let normalized = guest.call_normalize(&mut store, "health-snapshot-v1", frontier_input, &collected)?.unwrap();
+        let snapshot: Value = serde_json::from_str(&normalized)?;
+        assert_eq!(snapshot["sources"].as_array().unwrap().len(), 1);
+        let physics = &snapshot["sources"][0];
+        assert_eq!(physics["sourceUpdatedAt"], "2026-09-07T00:00:00.000Z");
+        let rows = physics["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 33);
+        for (name, pass) in [("Synthetic model 32", 0.323), ("Synthetic model 01", 0.006), ("Synthetic model 00", 0.0)] {
+            let row = rows.iter().find(|r| r["model"] == name).unwrap();
+            assert_eq!(row["passRate"].as_f64().unwrap(), pass);
+            assert_eq!(row["scheduledRuns"], 168);
+        }
+        let full_fuel = FUEL - store.get_fuel()?;
+        println!("scenario frontier_{mode}: collect {collect_fuel}, full {full_fuel}/{FUEL}");
+        measurements.push(json!({"scenario":format!("frontier_{mode}"),"collect_fuel":collect_fuel,"full_fuel":full_fuel}));
+        snapshots.push(snapshot);
+        if mode == "fixture" { std::fs::write("component-frontier-snapshot.json", normalized)?; }
     }
     let host_errors: Vec<Value> = serde_json::from_str(include_str!("../../test/fixtures/host-http-errors.json"))?;
     for failure in host_errors {
@@ -274,14 +298,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(value["sources"][2]["rows"], json!([]));
             assert_eq!(value["sources"][2]["fetchedAt"], "");
             assert!(value["sources"][2]["sourceUpdatedAt"].is_null());
-            assert_eq!(store.data().data_calls, if fail_head {3} else {4});
+            assert_eq!(store.data().data_calls, if fail_head {2} else {3});
         }
     }
     for robots in ["User-agent: *\n\n# comment\nDisallow: /\n",
         "User-agent: *\nDisallow: /\n\nUser-agent: other\nAllow: /\n"] {
         let (mut store, bindings) = execution(&engine, &component, &linker, "fixture", robots)?;
         assert_eq!(bindings.memeloop_token_center_service_data_v1().call_collect(&mut store, "health-three-source-v1", input)?.unwrap_err(), "all_sources_failed");
-        assert_eq!((store.data().calls, store.data().data_calls), (8, 0), "denial must produce zero data requests");
+        assert_eq!((store.data().calls, store.data().data_calls), (6, 0), "denial must produce zero data requests");
     }
     for (mode, _expected) in [("http_failure", "http_status"), ("base64", "invalid_http_envelope"),
         ("head_forbidden", "http_status"), ("head_network", "network"), ("robots_text_large", "body_limit"), ("missing_date", "missing_source_date"), ("html", "content_type"), ("network", "network")] {

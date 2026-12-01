@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { SnapshotService } from '../dist/server/server/fetcher.js';
-const actual = JSON.parse(readFileSync('component-snapshot.json','utf8'));
+const actual = { sources: ['component-snapshot.json', 'component-frontier-snapshot.json'].flatMap(path => JSON.parse(readFileSync(path,'utf8')).sources) };
 const fixtureFetch = async (url) => {
   const source = JSON.parse(readFileSync('component/sources.json','utf8')).sources.find(s => s.endpoint === String(url) || s.robotsUrl === String(url));
   assert(source);

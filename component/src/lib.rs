@@ -16,11 +16,15 @@ struct Source {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Config { sources: Vec<Source> }
-fn config(input: &str) -> Result<Config, String> {
+fn config(input: &str) -> Result<(Config, &'static str), String> {
     let value: Value = serde_json::from_str(input).map_err(|_| "invalid_config")?;
     let approved: Value = serde_json::from_str(include_str!("../sources.json")).unwrap();
-    if value != approved { return Err("unapproved_source_config".into()); }
-    serde_json::from_value(value).map_err(|_| "invalid_config".into())
+    let all = approved["sources"].as_array().unwrap();
+    let configured = value["sources"].as_array().ok_or("invalid_config")?;
+    let collector = if configured == &all[..3] { "health-three-source-v1" }
+        else if configured == &all[3..] { "frontierphysics-v1" }
+        else { return Err("unapproved_source_config".into()); };
+    Ok((serde_json::from_value(value).map_err(|_| "invalid_config")?, collector))
 }
 fn date(value: &Value) -> Option<String> {
     DateTime::parse_from_rfc3339(value.as_str()?).ok().map(|v| v.with_timezone(&chrono::Utc).to_rfc3339_opts(SecondsFormat::Millis, true))
@@ -294,8 +298,8 @@ struct PublicSnapshot<'a> {
 
 impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
     fn collect(id: String, input: String) -> Result<String,String> {
-        if id != "health-three-source-v1" { return Err("invalid_collector".into()); }
-        let config = config(&input)?;
+        let (config, collector) = config(&input)?;
+        if id != collector { return Err("invalid_collector".into()); }
         let mut values = Vec::new();
         let mut successful = 0;
         for source in config.sources {
@@ -330,7 +334,7 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
     }
     fn normalize(id: String, input: String, collected: String) -> Result<String,String> {
         if id != "health-snapshot-v1" { return Err("invalid_normalizer".into()); }
-        let config = config(&input)?;
+        let (config, _) = config(&input)?;
         if collected.len() > 1048576 { return Err("body_limit".into()); }
         let values: Vec<CompactSource> = serde_json::from_str(&collected).map_err(|_| "invalid_payload")?;
         if values.len() != config.sources.len() { return Err("invalid_payload".into()); }

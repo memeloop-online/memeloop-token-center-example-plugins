@@ -109,3 +109,12 @@ excludes infrastructure failures from scoring, so scheduled runs are not a
 scored denominator. The fixture uses synthetic names and numbers. The
 FrontierPhysics task repository's code license does not establish a license for
 the website; the plugin links to the source and does not package its HTML.
+
+
+The installed UI reads two independent service-data endpoints. The legacy
+`health-intelligence` endpoint retains Radar, DeepSWE and AixHan. The
+`frontierphysics` endpoint uses the same component and schema with an
+independent 12-second deadline, refresh lease, cache entry and failure backoff.
+The worker visits the primary endpoint first. The UI displays each result as
+soon as it arrives; a FrontierPhysics transport failure cannot replace the
+primary snapshot. The public Pages snapshot continues to aggregate sources.

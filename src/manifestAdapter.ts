@@ -145,7 +145,7 @@ function tab(value: unknown): HealthIntelligenceTabContribution {
   };
 }
 
-/** Read the single service-data feed and Monitoring sidebar tab in plugin.json. */
+/** Read the primary service-data feed and Monitoring sidebar tab in plugin.json. */
 export function readHealthIntelligenceManifest(manifest: unknown): HealthIntelligenceManifestContribution {
   const root = object(manifest);
   const contributions = root ? object(root.contributions) : null;
@@ -155,13 +155,14 @@ export function readHealthIntelligenceManifest(manifest: unknown): HealthIntelli
   }
   const serviceEntries = contributions.service_data;
   const uiEntries = contributions.operator_ui;
-  if (!Array.isArray(serviceEntries) || serviceEntries.length !== 1
+  if (!Array.isArray(serviceEntries) || serviceEntries.length === 0
     || !Array.isArray(uiEntries) || uiEntries.length !== 1) {
-    throw new ManifestContractError('manifest must expose exactly one service_data feed and one operator_ui tab');
+    throw new ManifestContractError('manifest must expose service data feeds and one operator_ui tab');
   }
-  const endpoint = serviceData(serviceEntries[0]);
+  const endpoints = serviceEntries.map(serviceData);
   const contribution = tab(uiEntries[0]);
-  if (contribution.dataEndpoint !== endpoint.id) {
+  const endpoint = endpoints.find(candidate => candidate.id === contribution.dataEndpoint);
+  if (!endpoint || new Set(endpoints.map(candidate => candidate.id)).size !== endpoints.length) {
     throw new ManifestContractError('operator_ui data_endpoint must reference service_data');
   }
   return { serviceData: endpoint, tab: contribution };

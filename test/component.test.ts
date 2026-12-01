@@ -82,9 +82,19 @@ describe('signed operator UI module', () => {
     expect(result.generatedAt).toBeNull();
     expect(result.sources.every((source: { fetchedAt: unknown; sourceUpdatedAt: unknown }) => source.fetchedAt === null && source.sourceUpdatedAt === null)).toBe(true);
     expect(response.data.generatedAt).toBe('1970-01-01T00:00:00.000Z');
-    expect(result.sources.map((source: { id: string }) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan', 'frontierphysics']);
+    expect(result.sources.map((source: { id: string }) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan']);
     expect(result.sources.every((source: { status: string; rows: unknown[] }) => source.status === 'error' && source.rows.length === 0)).toBe(true);
   });
+  it('validates the two endpoint envelopes independently', async () => {
+    const module = await import(url);
+    const fallback = manifest.contributions.service_data[1].fallback;
+    const provenance = { plugin_id: 'mtc-health-intelligence', endpoint_id: 'frontierphysics', freshness: 'unavailable' };
+    const envelope = { data: fallback, provenance };
+    expect(module.runtimeSnapshot(envelope, Date.now(), 'frontierphysics').sources.map((source: { id: string }) => source.id))
+      .toEqual(['frontierphysics']);
+    expect(() => module.runtimeSnapshot(envelope)).toThrow();
+  });
+
   it('activates using host React and Fluent and exposes the manifest component', async () => {
     const module = await import(url);
     const componentPackage = module.activateOperatorUi({
@@ -122,7 +132,7 @@ describe('signed operator UI module', () => {
         useEffect: () => {},
         useMemo: (factory: () => unknown) => factory(),
         useState: (initial: unknown) => {
-          const value = stateIndex++ === 0 ? snapshot
+          const value = stateIndex++ === 0 ? { "health-intelligence": { snapshot } }
             : initial === true ? false : typeof initial === 'function' ? initial() : initial;
           return [value, () => {}];
         },

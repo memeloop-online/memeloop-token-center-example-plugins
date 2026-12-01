@@ -2,6 +2,7 @@ const PLUGIN_ID = 'mtc-health-intelligence';
 const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0'];
 const COMPONENT_ID = 'health-intelligence';
 const ENDPOINT_ID = 'health-intelligence';
+const FRONTIER_ENDPOINT = 'frontierphysics';
 const TICK_INTERVAL_MS = 30 * 1000;
 const STALE_FETCH_AGE_MS = 20 * 60 * 1000;
 export const MAX_SOURCES = 64;
@@ -25,9 +26,9 @@ export function snapshotSources(value) {
   return value.sources;
 }
 
-export function runtimeSnapshot(response, now = Date.now()) {
+export function runtimeSnapshot(response, now = Date.now(), endpointId = ENDPOINT_ID) {
   const provenance = response && response.provenance;
-  if (!provenance || provenance.plugin_id !== PLUGIN_ID || provenance.endpoint_id !== ENDPOINT_ID) {
+  if (!provenance || provenance.plugin_id !== PLUGIN_ID || provenance.endpoint_id !== endpointId) {
     throw new Error('Health data could not be verified');
   }
   let freshness = provenance.freshness;
@@ -43,6 +44,9 @@ export function runtimeSnapshot(response, now = Date.now()) {
   }
   const data = response.data;
   const sources = snapshotSources(data);
+  if (endpointId === FRONTIER_ENDPOINT && (sources.length !== 1 || sources[0]?.id !== FRONTIER_ENDPOINT)) {
+    throw new Error('Health data could not be verified');
+  }
   if (freshness === 'fresh') return data;
   return { ...data, collectionStale: true, ...(freshness === 'unavailable' ? { generatedAt: null } : {}), sources: sources.map((source) => ({ ...source,
     ...(freshness === 'unavailable' ? { fetchedAt: null, sourceUpdatedAt: null } : {}),
@@ -366,10 +370,11 @@ export function activateOperatorUi(host) {
     const dateLocale = lang === 'zh' ? 'zh-CN' : 'en-US';
     const text = (pair) => pair[lang];
 
-    const [snapshot, setSnapshot] = useState(null);
-    const [failure, setFailure] = useState(null);
-    const [initialLoading, setInitialLoading] = useState(true);
-    const [refreshing, setRefreshing] = useState(false);
+    const [loads, setLoads] = useState({});
+    const primary = loads[ENDPOINT_ID];
+    const frontier = loads[FRONTIER_ENDPOINT];
+    const snapshots = [primary?.snapshot, frontier?.snapshot].filter(Boolean);
+    const refreshing = Boolean(primary?.loading || frontier?.loading);
     const [reloadKey, setReloadKey] = useState(0);
     const [metrics, setMetrics] = useState({});
     const [healthKey, setHealthKey] = useState('');
@@ -383,22 +388,22 @@ export function activateOperatorUi(host) {
     useEffect(() => {
       const controller = new AbortController();
       let active = true;
-      setRefreshing(true);
-      props.api.loadServiceData(ENDPOINT_ID, controller.signal).then((response) => {
-        if (!active) return;
-        const data = runtimeSnapshot(response);
-        const captured = data.generatedAt === null ? null : response.provenance?.fetched_at;
-        setSnapshot({ ...data, collectionFetchedAt: typeof captured === 'number' && Number.isFinite(captured)
-          && captured > 0 && captured <= Date.now() + MAX_CLOCK_SKEW_MS ? new Date(captured).toISOString() : null });
-        setFailure(null);
-        setInitialLoading(false);
-        setRefreshing(false);
-      }).catch((reason) => {
-        if (!active || (reason && reason.name === 'AbortError')) return;
-        setFailure(reason);
-        setInitialLoading(false);
-        setRefreshing(false);
-      });
+      for (const endpoint of [ENDPOINT_ID, FRONTIER_ENDPOINT]) {
+        const update = patch => {
+          if (active) setLoads(current => ({ ...current, [endpoint]: { ...current[endpoint], ...patch } }));
+        };
+        update({ loading: true, failure: null });
+        props.api.loadServiceData(endpoint, controller.signal).then((response) => {
+          if (!active) return;
+          const data = runtimeSnapshot(response, Date.now(), endpoint);
+          const captured = data.generatedAt === null ? null : response.provenance?.fetched_at;
+          update({ snapshot: { ...data, collectionFetchedAt: typeof captured === 'number' && Number.isFinite(captured)
+            && captured > 0 && captured <= Date.now() + MAX_CLOCK_SKEW_MS ? new Date(captured).toISOString() : null },
+            loading: false, failure: null });
+        }).catch((reason) => {
+          if (active && reason?.name !== 'AbortError') update({ failure: reason || new Error(), loading: false });
+        });
+      }
       return () => {
         active = false;
         controller.abort();
@@ -452,26 +457,19 @@ export function activateOperatorUi(host) {
       onClick: reload,
     }, refreshing ? text(STRINGS.refreshing) : text(STRINGS.refresh));
 
-    if (initialLoading) {
-      return h('div', { className: styles.root },
-        h('div', { className: styles.header },
-          h(Text, { as: 'h2', size: 600, weight: 'semibold' }, title)),
-        h('div', { className: styles.center, role: 'status' },
-          h(Spinner, { size: 'large', label: text(STRINGS.loading), labelPosition: 'below' })));
+    const sources = new Map();
+    for (const snapshot of snapshots) {
+      const endpoint = snapshot === frontier?.snapshot ? frontier : primary;
+      for (const source of snapshotSources(snapshot)) sources.set(source.id, { source, snapshot, loadFailed: Boolean(endpoint?.failure) });
     }
-
-    if (failure) {
-      return h('div', { className: styles.root },
-        h('div', { className: styles.header },
-          h(Text, { as: 'h2', size: 600, weight: 'semibold' }, title),
-          refreshButton),
-        h('div', { className: styles.center, role: 'alert' },
-          h(Text, { size: 400, weight: 'semibold' }, text(STRINGS.loadFailed)),
-          h(Caption1, null, text(STRINGS.retryHelp)),
-          h(Button, { appearance: 'secondary', onClick: reload }, text(STRINGS.tryAgain))));
-    }
-
-    const sources = snapshot ? snapshotSources(snapshot) : [];
+    const groupUpdatedAt = snapshots.map(snapshot => snapshot.generatedAt).filter(Boolean).sort().at(-1);
+    const frontierLabel = lang === 'zh' ? '前沿物理题评测' : 'FrontierPhysics';
+    const endpointState = (entry, label) => entry?.failure && !entry?.snapshot
+      ? h('div', { className: styles.card, role: 'status' },
+          h(Text, { weight: 'semibold' }, label),
+          h(Caption1, null, text(STRINGS.loadFailed)))
+      : !entry?.snapshot ? h('div', { className: styles.card, role: 'status' },
+          h(Spinner, { size: 'small', label })) : null;
 
     const renderRecords = (source) => {
       const rows = sourceRows(source);
@@ -542,9 +540,9 @@ export function activateOperatorUi(host) {
                 `${formatDate(selected[`sample${index}At`])} · ${formatCell('status', selected[`sample${index}Status`])} · ${formatCell('latencyMs', selected[`sample${index}LatencyMs`])} ms`) : null)))) : null);
     };
 
-    const renderSource = (source) => {
+    const renderSource = ({ source, snapshot, loadFailed }) => {
       const view = sourceView(source.id);
-      const status = freshnessReason({ ...source, collectionStale: snapshot.collectionStale, fetchedAt: snapshot.collectionFetchedAt || source.fetchedAt }, now);
+      const status = freshnessReason({ ...source, collectionStale: snapshot.collectionStale || loadFailed, fetchedAt: snapshot.collectionFetchedAt || source.fetchedAt }, now);
       const sourceHref = safeSourceHref(source.pageUrl);
       const metaItems = [
         `${text(STRINGS.fetchedAt)}: ${formatDate(snapshot.collectionFetchedAt)}`,
@@ -572,21 +570,21 @@ export function activateOperatorUi(host) {
       h('div', { className: styles.header },
         h(Text, { as: 'h2', size: 600, weight: 'semibold' }, title),
         h('div', { className: styles.headerMeta },
-          snapshot && snapshot.generatedAt
-            ? h(Caption1, null, `${text(STRINGS.updated)}: ${formatDate(snapshot.generatedAt)}`)
+          groupUpdatedAt
+            ? h(Caption1, null, `${text(STRINGS.updated)}: ${formatDate(groupUpdatedAt)}`)
             : null,
           refreshing ? h(Spinner, { size: 'tiny' }) : null,
           refreshButton)),
       h(Caption1, null, text(STRINGS.refreshHelp)),
-      sources.length === 0
-        ? h('div', { className: styles.center, role: 'status' },
-            h(Caption1, null, text(STRINGS.emptySources)))
-        : ['probes', 'benchmarks'].map(kind => {
-          const grouped = sources.filter(source => (sourceView(source.id)?.kind ?? 'benchmarks') === kind);
-          return grouped.length ? h('section', { key: kind, className: styles.section },
-            h(Text, { as: 'h3', size: 500, weight: 'semibold' }, text(STRINGS[kind])),
-            h('div', { className: mergeClasses(styles.grid, props.compact && styles.gridCompact) }, grouped.map(renderSource))) : null;
-        }));
+      ['probes', 'benchmarks'].map(kind => {
+        const grouped = [...sources.values()].filter(({ source }) => (sourceView(source.id)?.kind ?? 'benchmarks') === kind);
+        const state = kind === 'probes' ? endpointState(primary, text(STRINGS.loading))
+          : sources.has(FRONTIER_ENDPOINT) && !frontier?.failure ? null : endpointState(frontier, frontierLabel);
+        return grouped.length || state ? h('section', { key: kind, className: styles.section },
+          h(Text, { as: 'h3', size: 500, weight: 'semibold' }, text(STRINGS[kind])),
+          h('div', { className: mergeClasses(styles.grid, props.compact && styles.gridCompact) }, grouped.map(renderSource), state)) : null;
+      }));
+
   }
 
   return host.defineOperatorUiPackage({
