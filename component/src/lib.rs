@@ -40,6 +40,24 @@ fn fraction(value: &Value) -> Option<f64> {
 fn bounded(value: &Value, max: f64) -> Value {
     value.as_f64().filter(|v| *v >= 0.0 && *v <= max).map_or(Value::Null, |v| json!(v))
 }
+// Discard unrelated top-level AixHan fields during decoding. Large public
+// availability/trend sections do not belong to the provider probe adapter.
+#[derive(Deserialize)]
+struct AixHanPayload {
+    #[serde(rename = "providerTimelines")]
+    provider_timelines: Value,
+}
+fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
+    if source.normalizer == "aixhan_v1" {
+        let data: AixHanPayload = serde_json::from_slice(body).map_err(|error|
+            if error.is_data() { "invalid_payload" } else { "invalid_json" })?;
+        let body = Value::Object(serde_json::Map::from_iter([("providerTimelines".into(), data.provider_timelines)]));
+        return rows(source, &body);
+    }
+    let body: Value = serde_json::from_slice(body).map_err(|_| "invalid_json")?;
+    rows(source, &body)
+}
+
 fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), String> {
     let (key, updated) = match source.normalizer.as_str() {
         "codexradar_v1" => ("comprehensive_points", if let Some(values) = body["source_updated_at"].as_object() {
@@ -274,8 +292,7 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
                 let (updated, rows) = if html {
                     frontier::read(std::str::from_utf8(&body).map_err(|_| "invalid_payload")?)?
                 } else {
-                    let body: Value = serde_json::from_slice(&body).map_err(|_| "invalid_json")?;
-                    rows(&source,&body)?
+                    json_rows(&source,&body)?
                 };
                 Ok((fetched,updated,rows))
             })();
