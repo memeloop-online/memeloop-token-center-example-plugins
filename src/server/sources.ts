@@ -67,6 +67,10 @@ export function createSourceRegistry(entries: readonly SourceSpec[]): ReadonlyMa
   for (const spec of entries) {
     const allowed = new Set([new URL(spec.pageUrl).origin]);
     const parsed = assertFixedEndpoint(spec, allowed);
+    if (spec.format === 'html' && (spec.source !== 'frontierphysics' || spec.pageUrl !== FRONTIER_PAGE
+      || spec.endpoint !== FRONTIER_PAGE || spec.robotsUrl !== FRONTIER_ROBOTS)) {
+      throw new Error('HTML collection is restricted to the approved FrontierPhysics page');
+    }
     if (!isSourceId(spec.source) || registry.has(spec.source)
       || parsed.pathname !== spec.dataPath || !Number.isInteger(spec.maxObservationAgeSeconds)
       || spec.maxObservationAgeSeconds <= 0) throw new Error(`invalid source definition: ${spec.source}`);

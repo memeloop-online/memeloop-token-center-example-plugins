@@ -4,7 +4,7 @@ import { SnapshotService } from '../src/server/fetcher.js';
 import { fixtureFetch, fixedNow } from './testUtils.js';
 
 describe('published snapshot decoder', () => {
-  it('accepts the normalized three-source contract', async () => {
+  it('accepts the normalized built-in source contracts', async () => {
     const setup = fixtureFetch();
     const snapshot = await new SnapshotService({
       fetch: setup.fetch,

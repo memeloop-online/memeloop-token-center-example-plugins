@@ -5,7 +5,8 @@ const ENDPOINT_ID = 'health-intelligence';
 const TICK_INTERVAL_MS = 30 * 1000;
 const STALE_FETCH_AGE_MS = 20 * 60 * 1000;
 export const MAX_SOURCES = 64;
-export const MAX_ROWS = 24;
+export const MAX_ROWS = 64;
+const DEFAULT_SOURCE_ROWS = 24;
 export const MAX_CLOCK_SKEW_MS = 5 * 60_000;
 
 export function safeSourceHref(value) {
@@ -77,8 +78,7 @@ const STRINGS = {
   sourceOldHelp: { en: 'Collection succeeded. The source still publishes these older observations.', zh: '已取得来源数据；来源当前发布的采样时间较早。' },
   cachedHelp: { en: 'Showing a cached result. Collection has not produced a newer snapshot yet.', zh: '正在显示缓存结果，尚未取得新的采集快照。' },
   missingHelp: { en: 'Source observation time awaits publication. Collection time is shown separately.', zh: '采样时间待来源提供，采集时间单独展示。' },
-  details: { en: 'All collected records', zh: '查看全部采集记录' },
-  noChart: { en: 'Chart unavailable; all values are listed below.', zh: '当前无法显示图表，可查看下方完整数值。' },
+  noChart: { en: 'Open the records below for every value.', zh: '展开下方记录可查看完整数值。' },
   noMetric: { en: 'No valid values for this metric', zh: '此指标暂无有效数值' },
   history: { en: 'Recent response-start observations', zh: '近期开始响应耗时' },
   historyHelp: { en: 'Up to six actual checks per provider. Missing values appear as gaps.', zh: '每个提供方最多展示最近 6 次实际检查；缺失值以断点显示。' },
@@ -144,7 +144,7 @@ const SOURCE_VIEW = {
 };
 const sourceView = id => Object.hasOwn(SOURCE_VIEW, id) ? SOURCE_VIEW[id] : undefined;
 const metric = field => Object.hasOwn(METRICS, field) ? METRICS[field] : undefined;
-const sourceRows = source => Array.isArray(source.rows) ? source.rows.slice(0, source.id === 'frontierphysics' ? 64 : MAX_ROWS) : [];
+const sourceRows = source => Array.isArray(source.rows) ? source.rows.slice(0, source.id === 'frontierphysics' ? MAX_ROWS : DEFAULT_SOURCE_ROWS) : [];
 const rankingLabel = row => [row.name || row.model || row.key, row.effort, row.harness].filter(Boolean).join(' · ');
 
 export function rankedRows(source, field) {
@@ -340,7 +340,8 @@ export function activateOperatorUi(host) {
     values: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: tokens.spacingHorizontalS, margin: 0 },
     value: { margin: 0, overflowWrap: 'anywhere' },
     chart: { width: '100%', minWidth: 0 },
-    select: { maxWidth: '100%', minWidth: 0, padding: '8px', color: tokens.colorNeutralForeground1, backgroundColor: tokens.colorNeutralBackground1 },
+    select: { maxWidth: '100%', minWidth: 0, padding: '8px', color: tokens.colorNeutralForeground1, backgroundColor: tokens.colorNeutralBackground1,
+      '@media (max-width: 480px)': { display: 'block', width: '100%', marginBlockStart: tokens.spacingVerticalXXS } },
 
     center: {
       display: 'flex',
@@ -406,7 +407,7 @@ export function activateOperatorUi(host) {
       date: new Intl.DateTimeFormat(dateLocale, { dateStyle: 'medium', timeStyle: 'medium' }),
       number: new Intl.NumberFormat(dateLocale),
       percent: new Intl.NumberFormat(dateLocale, { style: 'percent', maximumFractionDigits: 1 }),
-      currency: new Intl.NumberFormat(dateLocale, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }),
+      currency: new Intl.NumberFormat(dateLocale, { style: 'currency', currency: 'USD', maximumFractionDigits: METRICS.averageCostUsd.precision }),
     }), [dateLocale]);
 
     const formatDate = (value, dateOnly = false) => {
@@ -423,7 +424,7 @@ export function activateOperatorUi(host) {
       if (column === 'effort' && value === 'unspecified') return lang === 'zh' ? '未注明' : 'Unspecified';
       if (DATE_COLUMNS.has(column)) return formatDate(value);
       if (typeof value === 'number') {
-        if (column === 'confidenceHalfWidth') return `± ${formats.number.format(value * 100)}`;
+        if (column === 'confidenceHalfWidth') return `± ${formats.number.format(Number((value * 100).toFixed(METRICS.confidenceHalfWidth.precision)))}`;
         if (metric(column)?.unit === '%') return formats.percent.format(value);
         if (metric(column)?.unit === 'USD') return formats.currency.format(value);
         return formats.number.format(value);

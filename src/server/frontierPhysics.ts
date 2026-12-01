@@ -61,8 +61,9 @@ export function normalizeFrontierPhysics(payload: unknown): { sourceUpdatedAt: s
   const rows = figure.split(ROW).slice(1).map(row => {
     const model = label(field(row, '<span class="nm">', '</span>'));
     const harness = label(field(row, '<span class="sr-only">, <!-- -->', '</span>'));
-    const passRate = percent(field(row, '<span class="lb-v" role="cell">', '<span'));
-    const confidenceHalfWidth = percent(field(row, '± <!-- -->', '</span>'));
+    const score = row.slice(row.indexOf('<span class="lb-v" role="cell">'));
+    const passRate = percent(field(score, '<span class="lb-v" role="cell">', '<span'));
+    const confidenceHalfWidth = percent(field(score, '± <!-- -->', '</span>'));
     const key = JSON.stringify([model, harness]);
     // JSON quotes and escapes are unambiguous; the generic row key budget is 180.
     if (key.length > 180) throw new InvalidPayloadError();

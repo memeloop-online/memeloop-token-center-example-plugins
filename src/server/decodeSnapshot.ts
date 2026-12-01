@@ -105,8 +105,18 @@ function aixHanRow(value: unknown): AixHanRow | null {
   return row as unknown as AixHanRow;
 }
 
+function frontierPhysicsRow(value: unknown): SourceRow | null {
+  const row = scalarRow(value);
+  if (!row || !text(row.model, 80) || !text(row.harness, 80)
+    || row.key !== JSON.stringify([row.model, row.harness])
+    || !boundedNumber(row.passRate, 0, 1) || !boundedNumber(row.confidenceHalfWidth, 0, 1)
+    || !boundedNumber(row.scheduledRuns, 1, 99_999) || !Number.isInteger(row.scheduledRuns)
+    || !boundedNumber(row.taskCount, 1, row.scheduledRuns) || !Number.isInteger(row.taskCount)) return null;
+  return row;
+}
+
 const rowDecoders: Record<string, (value: unknown) => SourceRow | null> = {
-  codexradar: codexRadarRow, deepswe: deepSweRow, aixhan: aixHanRow,
+  codexradar: codexRadarRow, deepswe: deepSweRow, aixhan: aixHanRow, frontierphysics: frontierPhysicsRow,
 };
 
 function source(value: unknown): SourceSnapshot | null {
