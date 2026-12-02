@@ -20,9 +20,20 @@ const response = await request('/internal/v1/tenant-management', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ external_id: tenant }),
 });
 assert.equal(response.status, 201);
+
+// Control refreshes its serving revision separately from scheduled collection.
+await assert.doesNotReject(async () => {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const catalog = await request('/internal/v1/plugins');
+    assert.equal(catalog.status, 200, 'read the control plugin catalog');
+    if ((await catalog.json()).some(plugin => plugin.id === manifest.id && plugin.version === manifest.version)) return;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error('published revision did not become visible in the control catalog');
+});
 for (const endpoint of manifest.contributions.service_data) {
   const result = await request(base + endpoint.id);
-  assert.equal(result.status, 200);
+  assert.equal(result.status, 200, `read published fallback for ${endpoint.id}`);
   const body = await result.json();
   assert.equal(body.partial, true);
   assert.equal(body.provenance.endpoint_id, endpoint.id);
