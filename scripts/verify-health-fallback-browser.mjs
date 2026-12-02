@@ -34,20 +34,26 @@ for (const endpoint of manifest.contributions.service_data) {
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
 try {
-  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 900 } });
-  await page.addInitScript(token => localStorage.setItem('mtc.operator.service-credential.v1', token), process.env.MTC_SERVICE_TOKEN);
-  await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-  await page.goto(origin + '/operator?view=plugin--mtc-health-intelligence--health-intelligence');
-  for (const label of ['DeepSWE 工程能力', '前沿物理题评测']) {
-    const card = page.locator('section').filter({ has: page.getByRole('heading', { name: label, exact: true }) }).last();
-    await card.getByText('发布时快照', { exact: true }).waitFor();
-    await card.getByText(/来源更新时间:/).waitFor();
-    assert.doesNotMatch(await card.innerText(), /1970|采集正常/);
+  for (const width of [1280, 320]) {
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width, height: 900 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(token => localStorage.setItem('mtc.operator.service-credential.v1', token), process.env.MTC_SERVICE_TOKEN);
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.goto(origin + '/operator?view=plugin--mtc-health-intelligence--health-intelligence');
+    for (const label of ['DeepSWE 工程能力', '前沿物理题评测']) {
+      const card = page.locator('section').filter({ has: page.getByRole('heading', { name: label, exact: true }) }).last();
+      await card.getByText('发布时快照', { exact: true }).waitFor();
+      await card.getByText(/来源更新时间:/).waitFor();
+      assert.doesNotMatch(await card.innerText(), /1970|采集正常/);
+    }
+    await page.getByText('查看全部 33 条记录', { exact: true }).click();
+    await page.getByText('Synthetic model 32', { exact: true }).first().waitFor();
+    await page.locator('canvas').first().waitFor();
+    await page.screenshot({ path: `health-published-snapshot-${width}.png`, fullPage: true });
+    assert.deepEqual(errors, []);
+    await page.close();
   }
-  await page.getByText('查看全部 33 条记录', { exact: true }).click();
-  await page.getByText('Synthetic model 32', { exact: true }).first().waitFor();
-  await page.locator('canvas').first().waitFor();
-  await page.screenshot({ path: 'health-published-snapshot.png', fullPage: true });
 } finally {
   await browser.close();
 }

@@ -105,7 +105,7 @@ jobs:
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
         with:
           name: health-published-fallback-browser-${{ github.sha }}
-          path: health-published-snapshot.png
+          path: 'health-published-snapshot-*.png'
       - name: Create review package
         run: npm pack --ignore-scripts --pack-destination dist
       - name: Upload review package
