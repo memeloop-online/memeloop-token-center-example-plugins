@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { readFileSync } from 'node:fs';
+
+const origin = 'http://127.0.0.1:18080';
+const headers = { Authorization: `Bearer ${process.env.MTC_SERVICE_TOKEN}` };
+const tenant = 'published-snapshot-ci';
+const base = '/internal/v1/plugins/mtc-health-intelligence/data/';
+const manifest = JSON.parse(readFileSync('component-release-manifest.json'));
+const request = (path, options = {}) => fetch(origin + path, { ...options, headers: { ...headers, ...options.headers } });
+
+const active = await request('/internal/v1/plugin-runtime/publish', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'published-fallback-ci' },
+  body: JSON.stringify({ inventory_id: tenant, expected_revision: 0 }),
+});
+assert.equal(active.status, 200);
+const { revision } = await active.json();
+assert.ok(revision > 0);
+
+const response = await request('/internal/v1/tenant-management', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ external_id: tenant }),
+});
+assert.equal(response.status, 201);
+
+// Control refreshes its serving revision separately from scheduled collection.
+await assert.doesNotReject(async () => {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const catalog = await request('/internal/v1/plugins');
+    assert.equal(catalog.status, 200, 'read the control plugin catalog');
+    if ((await catalog.json()).some(plugin => plugin.id === manifest.id && plugin.version === manifest.version)) return;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error('published revision did not become visible in the control catalog');
+});
+for (const endpoint of manifest.contributions.service_data) {
+  const result = await request(base + endpoint.id);
+  assert.equal(result.status, 200, `read published fallback for ${endpoint.id}`);
+  const body = await result.json();
+  assert.equal(body.partial, true);
+  assert.equal(body.provenance.endpoint_id, endpoint.id);
+  assert.equal(body.provenance.source, 'fallback');
+  assert.equal(body.provenance.freshness, 'unavailable');
+  assert.equal(body.provenance.fetched_at, 0);
+  assert.deepEqual(body.data, endpoint.fallback);
+}
+
+const browser = await chromium.launch({ args: ['--no-sandbox'] });
+try {
+  for (const width of [1280, 320]) {
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width, height: 900 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(token => localStorage.setItem('mtc.operator.service-credential.v1', token), process.env.MTC_SERVICE_TOKEN);
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.goto(origin + '/operator?view=plugin--mtc-health-intelligence--health-intelligence');
+    for (const label of ['DeepSWE 工程能力', '前沿物理题评测']) {
+      const card = page.locator('section').filter({ has: page.getByRole('heading', { name: label, exact: true }) }).last();
+      await card.getByText('发布时快照', { exact: true }).waitFor();
+      await card.getByText(/来源更新时间:/).waitFor();
+      assert.doesNotMatch(await card.innerText(), /1970|采集正常/);
+    }
+    await page.getByText('查看全部 33 条记录', { exact: true }).click();
+    await page.getByText('Synthetic model 32', { exact: true }).first().waitFor();
+    await page.locator('canvas').first().waitFor();
+    await page.screenshot({ path: `health-published-snapshot-${width}.png`, fullPage: true });
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}
+
+console.log(`Worker disabled: revision ${revision} served both manifest fallbacks; Chromium passed at 1280 px and 320 px.`);

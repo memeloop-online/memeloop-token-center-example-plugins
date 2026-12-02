@@ -1,5 +1,5 @@
 const PLUGIN_ID = 'mtc-health-intelligence';
-const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0'];
+const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1'];
 const COMPONENT_ID = 'health-intelligence';
 const ENDPOINT_ID = 'health-intelligence';
 const FRONTIER_ENDPOINT = 'frontierphysics';
@@ -47,6 +47,11 @@ export function runtimeSnapshot(response, now = Date.now(), endpointId = ENDPOIN
   if (endpointId === FRONTIER_ENDPOINT && (sources.length !== 1 || sources[0]?.id !== FRONTIER_ENDPOINT)) {
     throw new Error('Health data could not be verified');
   }
+  const isPublished = freshness === 'unavailable' && provenance.source === 'fallback'
+    && Number.isFinite(Date.parse(data.generatedAt)) && Date.parse(data.generatedAt) > 0
+    && Date.parse(data.generatedAt) <= now + MAX_CLOCK_SKEW_MS
+    && sources.some(source => source.status !== 'error' && source.rows?.length > 0);
+  if (isPublished) return { ...data, publishedSnapshot: true };
   if (freshness === 'fresh') return data;
   return { ...data, collectionStale: true, ...(freshness === 'unavailable' ? { generatedAt: null } : {}), sources: sources.map((source) => ({ ...source,
     ...(freshness === 'unavailable' ? { fetchedAt: null, sourceUpdatedAt: null } : {}),
@@ -61,6 +66,7 @@ const STRINGS = {
   loading: { en: 'Loading health data…', zh: '正在加载健康数据…' },
   loadFailed: { en: 'Health data failed to load', zh: '健康数据加载失败' },
   tryAgain: { en: 'Try again', zh: '重试' },
+  published: { en: 'Published snapshot', zh: '发布时快照' },
   openPage: { en: 'Open source page', zh: '打开来源页面' },
   fetchedAt: { en: 'Fetched', zh: '最近采集' },
   sourceUpdatedAt: { en: 'Source observation', zh: '来源采样时间' },
@@ -361,7 +367,7 @@ export function activateOperatorUi(host) {
     },
   });
 
-  const BADGE_COLORS = { ok: 'success', stale: 'warning', sourceOld: 'informative', sourceUnknown: 'subtle', error: 'danger' };
+  const BADGE_COLORS = { published: 'informative', ok: 'success', stale: 'warning', sourceOld: 'informative', sourceUnknown: 'subtle', error: 'danger' };
 
   function HealthIntelligence(props) {
     const styles = useStyles();
@@ -396,7 +402,7 @@ export function activateOperatorUi(host) {
         Promise.resolve().then(() => active ? props.api.loadServiceData(endpoint, controller.signal) : null).then((response) => {
           if (!active) return;
           const data = runtimeSnapshot(response, Date.now(), endpoint);
-          const captured = data.generatedAt === null ? null : response.provenance?.fetched_at;
+          const captured = data.generatedAt === null || data.publishedSnapshot ? null : response.provenance?.fetched_at;
           update({ snapshot: { ...data, collectionFetchedAt: typeof captured === 'number' && Number.isFinite(captured)
             && captured > 0 && captured <= Date.now() + MAX_CLOCK_SKEW_MS ? new Date(captured).toISOString() : null },
             loading: false, failure: null });
@@ -462,7 +468,7 @@ export function activateOperatorUi(host) {
       const endpoint = snapshot === frontier?.snapshot ? frontier : primary;
       for (const source of snapshotSources(snapshot)) sources.set(source.id, { source, snapshot, loadFailed: Boolean(endpoint?.failure) });
     }
-    const groupUpdatedAt = snapshots.map(snapshot => snapshot.generatedAt).filter(Boolean).sort().at(-1);
+    const groupUpdatedAt = snapshots.filter(snapshot => !snapshot.publishedSnapshot).map(snapshot => snapshot.generatedAt).filter(Boolean).sort().at(-1);
     const frontierLabel = lang === 'zh' ? '前沿物理题评测' : 'FrontierPhysics';
     const endpointState = (entry, label) => entry?.failure && !entry?.snapshot
       ? h('div', { className: styles.card, role: 'status' },
@@ -542,10 +548,10 @@ export function activateOperatorUi(host) {
 
     const renderSource = ({ source, snapshot, loadFailed }) => {
       const view = sourceView(source.id);
-      const status = freshnessReason({ ...source, collectionStale: snapshot.collectionStale || loadFailed, fetchedAt: snapshot.collectionFetchedAt || source.fetchedAt }, now);
+      const status = snapshot.publishedSnapshot && source.status !== 'error' && source.rows?.length ? 'published' : freshnessReason({ ...source, collectionStale: snapshot.collectionStale || loadFailed, fetchedAt: snapshot.collectionFetchedAt || source.fetchedAt }, now);
       const sourceHref = safeSourceHref(source.pageUrl);
       const metaItems = [
-        `${text(STRINGS.fetchedAt)}: ${formatDate(snapshot.collectionFetchedAt)}`,
+        `${text(STRINGS.fetchedAt)}: ${formatDate(snapshot.publishedSnapshot ? source.fetchedAt : snapshot.collectionFetchedAt)}`,
         `${view?.kind === 'probes' ? (lang === 'zh' ? '最近探测' : 'Latest check') : (lang === 'zh' ? '来源更新时间' : 'Source updated')}: ${formatDate(source.sourceUpdatedAt, view?.dateOnly)}`,
       ];
       if (source.error || status === 'error') metaItems.push(text(STRINGS.unavailable));

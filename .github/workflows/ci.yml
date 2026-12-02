@@ -15,8 +15,8 @@ concurrency:
 
 jobs:
   health-intelligence:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -74,6 +74,39 @@ jobs:
             "$GITHUB_WORKSPACE/mtc-installer-contract"
           cargo run --locked --release -p health-host-harness --bin health-contract-verify -- \
             "$GITHUB_WORKSPACE/mtc-core" "$GITHUB_WORKSPACE/mtc-installer-contract"
+      - name: Validate populated staging manifest and publication gates
+        run: |
+          node --test scripts/prepare-health-release-contract.mjs
+          cargo run --locked --release -p health-host-harness --bin health-contract-verify -- \
+            "$GITHUB_WORKSPACE/mtc-core" "$GITHUB_WORKSPACE/mtc-installer-contract" component-release-manifest.json
+      - name: Check out the production acceptance host source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: memeloop-online/memeloop-token-center
+          ref: 4800fb800f41fb11339373cc943dfcd09274af1b
+          path: mtc-acceptance-host
+          persist-credentials: false
+      - name: Prepare the disposable runtime inventory helper
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/mtc-health-acceptance-target
+        run: |
+          mv mtc-acceptance-host "$RUNNER_TEMP/mtc-acceptance-host"
+          mkdir -p "$RUNNER_TEMP/mtc-acceptance-host/examples"
+          cp scripts/health-fallback-inventory.rs "$RUNNER_TEMP/mtc-acceptance-host/examples/"
+          cargo build --locked --manifest-path "$RUNNER_TEMP/mtc-acceptance-host/Cargo.toml" --features experimental-plugin-revisions --example health-fallback-inventory
+      - name: Prepare Chromium for the fixed-host acceptance
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Verify published fallback with the fixed host and worker disabled
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/mtc-health-acceptance-target
+        run: bash scripts/verify-health-fallback-host.sh
+      - name: Upload browser evidence
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
+        with:
+          name: health-published-fallback-browser-${{ github.sha }}
+          path: 'health-published-snapshot-*.png'
       - name: Create review package
         run: npm pack --ignore-scripts --pack-destination dist
       - name: Upload review package
@@ -86,6 +119,7 @@ jobs:
             plugin.json
             component-build.json
             component-bounds.json
+            component-release-manifest.json
             Cargo.lock
           if-no-files-found: error
           retention-days: 14

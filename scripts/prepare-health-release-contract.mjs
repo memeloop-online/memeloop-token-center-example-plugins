@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import test from 'node:test';
+import { releaseManifest } from './prepare-health-release.mjs';
+
+const json = path => JSON.parse(readFileSync(path));
+const template = json('plugin.json');
+const observed = Date.parse('2026-09-07T07:46:00Z');
+const primary = json('component-snapshot.json');
+const frontier = json('component-frontier-snapshot.json');
+const partial = structuredClone(primary.sources[0]);
+Object.assign(partial, { status: 'error', rows: [], sourceUpdatedAt: null, error: 'public source returned HTTP 502' });
+const raw = { ...primary, sources: [partial, ...primary.sources.slice(1), ...frontier.sources] };
+
+test('splits one collection into independently signed fallbacks and preserves a 502', () => {
+  const bytes = releaseManifest(template, raw, observed);
+  const endpoints = JSON.parse(bytes).contributions.service_data;
+  assert.deepEqual(endpoints[0].fallback.sources, raw.sources.slice(0, 3));
+  assert.deepEqual(endpoints[1].fallback.sources, raw.sources.slice(3));
+  assert.equal(endpoints[1].fallback.sources[0].rows.length, 33);
+  writeFileSync('component-release-manifest.json', bytes);
+});
+
+test('blocks publication when the FrontierPhysics leaderboard is empty', () => {
+  const missing = structuredClone(raw);
+  Object.assign(missing.sources[3], { status: 'error', rows: [], sourceUpdatedAt: null });
+  assert.throws(() => releaseManifest(template, missing, observed), /No usable published records for frontierphysics/);
+});
+
+test('rejects a nonempty leaderboard without valid models and metrics', () => {
+  const invalid = structuredClone(raw);
+  invalid.sources[3].rows = [{ key: 'missing-model-and-metric' }];
+  assert.throws(() => releaseManifest(template, invalid, observed));
+});
+
+test('blocks an oversized endpoint or signed manifest', () => {
+  const limited = structuredClone(template);
+  limited.contributions.service_data[1].max_body_bytes = 512;
+  assert.throws(() => releaseManifest(limited, raw, observed), /exceeds endpoint budget: frontierphysics/);
+  const tooLarge = structuredClone(template);
+  tooLarge.padding = 'x'.repeat(1_048_576);
+  assert.throws(() => releaseManifest(tooLarge, raw, observed), /exceeds installer budget/);
+});
