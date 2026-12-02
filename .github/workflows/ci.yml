@@ -29,6 +29,8 @@ jobs:
           cache: npm
       - name: Install from lockfile
         run: npm ci --ignore-scripts
+      - name: Verify Pages artifact metadata gates
+        run: node --test scripts/health-pages-artifact-contract.mjs
       - name: Verify release descriptor publisher syntax
         run: node --check scripts/publish-release-descriptor.mjs
       - name: Verify all seven release assets and reject mismatched publication evidence
