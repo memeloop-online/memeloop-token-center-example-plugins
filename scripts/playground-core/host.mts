@@ -30,12 +30,14 @@ try {
   await page.getByRole('checkbox', { name: 'Generate images', exact: true }).check();
   await page.getByRole('textbox', { name: 'Type a message', exact: true }).fill('Generate a synthetic pixel');
   const imageRequest = page.waitForResponse(r => new URL(r.url()).pathname === '/internal/v1/inference/responses');
+  const imageWire = imageRequest.then(async response => ({ response, bytes: await response.body() }));
+  void imageWire.catch(() => {});
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const imageResponse = await imageRequest;
   assert.equal(imageResponse.status(), 200);
   assert.equal(imageResponse.request().postDataJSON().key_id, runtime.requireSeed().clientKeyId);
+  const { bytes: clientSse } = await imageWire;
   await page.getByRole('img', { name: /^Generated image/ }).waitFor();
-  const clientSse = await imageResponse.body();
   const textBody = (await textRequest).request().postDataJSON();
   const imageBody = imageResponse.request().postDataJSON();
   assert.equal(imageBody.conversation.id, textBody.conversation.id);
