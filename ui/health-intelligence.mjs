@@ -1,11 +1,13 @@
 const PLUGIN_ID = 'mtc-health-intelligence';
-const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2'];
+const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0'];
 const COMPONENT_ID = 'health-intelligence';
 const ENDPOINT_ID = 'health-intelligence';
+const FRONTIER_ENDPOINT = 'frontierphysics';
 const TICK_INTERVAL_MS = 30 * 1000;
 const STALE_FETCH_AGE_MS = 20 * 60 * 1000;
 export const MAX_SOURCES = 64;
-export const MAX_ROWS = 24;
+export const MAX_ROWS = 64;
+const DEFAULT_SOURCE_ROWS = 24;
 export const MAX_CLOCK_SKEW_MS = 5 * 60_000;
 
 export function safeSourceHref(value) {
@@ -24,9 +26,9 @@ export function snapshotSources(value) {
   return value.sources;
 }
 
-export function runtimeSnapshot(response, now = Date.now()) {
+export function runtimeSnapshot(response, now = Date.now(), endpointId = ENDPOINT_ID) {
   const provenance = response && response.provenance;
-  if (!provenance || provenance.plugin_id !== PLUGIN_ID || provenance.endpoint_id !== ENDPOINT_ID) {
+  if (!provenance || provenance.plugin_id !== PLUGIN_ID || provenance.endpoint_id !== endpointId) {
     throw new Error('Health data could not be verified');
   }
   let freshness = provenance.freshness;
@@ -42,6 +44,9 @@ export function runtimeSnapshot(response, now = Date.now()) {
   }
   const data = response.data;
   const sources = snapshotSources(data);
+  if (endpointId === FRONTIER_ENDPOINT && (sources.length !== 1 || sources[0]?.id !== FRONTIER_ENDPOINT)) {
+    throw new Error('Health data could not be verified');
+  }
   if (freshness === 'fresh') return data;
   return { ...data, collectionStale: true, ...(freshness === 'unavailable' ? { generatedAt: null } : {}), sources: sources.map((source) => ({ ...source,
     ...(freshness === 'unavailable' ? { fetchedAt: null, sourceUpdatedAt: null } : {}),
@@ -77,15 +82,19 @@ const STRINGS = {
   sourceOldHelp: { en: 'Collection succeeded. The source still publishes these older observations.', zh: '已取得来源数据；来源当前发布的采样时间较早。' },
   cachedHelp: { en: 'Showing a cached result. Collection has not produced a newer snapshot yet.', zh: '正在显示缓存结果，尚未取得新的采集快照。' },
   missingHelp: { en: 'Source observation time awaits publication. Collection time is shown separately.', zh: '采样时间待来源提供，采集时间单独展示。' },
-  details: { en: 'All collected records', zh: '查看全部采集记录' },
-  noChart: { en: 'Chart unavailable; all values are listed below.', zh: '当前无法显示图表，可查看下方完整数值。' },
+  noChart: { en: 'Open the records below for every value.', zh: '展开下方记录可查看完整数值。' },
   noMetric: { en: 'No valid values for this metric', zh: '此指标暂无有效数值' },
   history: { en: 'Recent response-start observations', zh: '近期开始响应耗时' },
   historyHelp: { en: 'Up to six actual checks per provider. Missing values appear as gaps.', zh: '每个提供方最多展示最近 6 次实际检查；缺失值以断点显示。' },
   scopeHealth: { en: 'Third-party provider checks. Latency measures the wait until the upstream begins responding.', zh: '第三方提供方探测；耗时为上游开始响应前的等待时间。' },
   scopeRadar: { en: 'Codex Radar benchmark IQ scores. Compare only within this source and reasoning setting.', zh: 'Codex Radar 的 IQ 评测分数，仅在同一来源与推理档位下比较。' },
   scopeSwe: { en: 'Single-attempt pass rate counts individual attempts; Pass@4 counts tasks passed within four attempts. Costs are in USD; see records for the pricing basis.', zh: '单次通过率统计一次尝试；Pass@4 统计四次尝试内通过率。成本单位为美元，计价依据见记录。' },
-  records: { en: 'Collected records (up to 24)', zh: '已采集记录（最多 24 条）' },
+  scopeFrontier: { en: 'Audited pass rate across frontier physics research tasks, by model and harness. Infrastructure failures are excluded from scoring.', zh: '前沿物理研究任务的审计通过率，按模型和评测工具区分。基础设施故障不计分。' },
+  probes: { en: 'Service probes', zh: '服务探测' },
+  benchmarks: { en: 'Model benchmarks', zh: '模型评测' },
+  noScores: { en: 'No verified scores yet', zh: '暂无可核验成绩' },
+  higher: { en: 'Higher is better', zh: '越高越好' },
+  lower: { en: 'Lower is better', zh: '越低越好' },
   yes: { en: 'Yes', zh: '是' },
   no: { en: 'No', zh: '否' },
 };
@@ -100,6 +109,9 @@ const COLUMN_LABELS = {
   visualIq: { en: 'Visual IQ', zh: '视觉 IQ' },
   samples: { en: 'Samples', zh: '样本数' },
   passRate: { en: 'Single-attempt pass rate', zh: '单次通过率' },
+  confidenceHalfWidth: { en: '95% interval (± percentage points)', zh: '95% 区间（± 百分点）' },
+  scheduledRuns: { en: 'Scheduled runs', zh: '计划运行次数' },
+  taskCount: { en: 'Physics tasks', zh: '物理任务数' },
   passAt4: { en: 'Pass within four attempts (Pass@4)', zh: '四次内通过率（Pass@4）' },
   averageCostUsd: { en: 'Avg cost (USD)', zh: '平均成本 (USD)' },
   outputTokens: { en: 'Output tokens', zh: '输出词元' },
@@ -117,8 +129,36 @@ const COLUMN_LABELS = {
 };
 
 const DATE_COLUMNS = new Set(['checkedAt']);
-const PERCENT_COLUMNS = new Set(['passRate', 'passAt4']);
-const CURRENCY_COLUMNS = new Set(['averageCostUsd']);
+const METRICS = {
+  iq: { unit: 'IQ', direction: 'higher', precision: 2 },
+  softwareIq: { unit: 'IQ', direction: 'higher', precision: 2, min: -1000, max: 1000 },
+  visualIq: { unit: 'IQ', direction: 'higher', precision: 2, min: -1000, max: 1000 },
+  passRate: { unit: '%', direction: 'higher', precision: 1 },
+  passAt4: { unit: '%', direction: 'higher', precision: 1 },
+  confidenceHalfWidth: { unit: '%', precision: 1 },
+  averageCostUsd: { unit: 'USD', direction: 'lower', precision: 4 },
+  latencyMs: { unit: 'ms', direction: 'lower', precision: 0 },
+  pingLatencyMs: { unit: 'ms', direction: 'lower', precision: 0 },
+};
+const SOURCE_VIEW = {
+  aixhan: { scope: 'scopeHealth', fields: ['latencyMs', 'pingLatencyMs', 'status'], kind: 'probes' },
+  codexradar: { scope: 'scopeRadar', fields: ['iq', 'softwareIq', 'visualIq'], kind: 'benchmarks' },
+  deepswe: { scope: 'scopeSwe', fields: ['passRate', 'passAt4', 'averageCostUsd'], kind: 'benchmarks' },
+  frontierphysics: { scope: 'scopeFrontier', fields: ['passRate'], kind: 'benchmarks', dateOnly: true },
+};
+const sourceView = id => Object.hasOwn(SOURCE_VIEW, id) ? SOURCE_VIEW[id] : undefined;
+const metric = field => Object.hasOwn(METRICS, field) ? METRICS[field] : undefined;
+const sourceRows = source => Array.isArray(source.rows) ? source.rows.slice(0, source.id === 'frontierphysics' ? MAX_ROWS : DEFAULT_SOURCE_ROWS) : [];
+const rankingLabel = row => [row.name || row.model || row.key, row.effort, row.harness].filter(Boolean).join(' · ');
+
+export function rankedRows(source, field) {
+  const metadata = metric(field);
+  if (!metadata) return [];
+  return sourceRows(source).filter(row => typeof row?.[field] === 'number' && Number.isFinite(row[field])
+    && row[field] >= (metadata.min ?? 0) && row[field] <= (metadata.max ?? (metadata.unit === '%' ? 1 : Infinity)))
+    .sort((a, b) => (metadata.direction === 'lower' ? a[field] - b[field] : b[field] - a[field])
+      || String(a.key ?? rankingLabel(a)).localeCompare(String(b.key ?? rankingLabel(b))));
+}
 
 function columnsOf(rows) {
   const columns = [];
@@ -180,31 +220,36 @@ export function metricTooltip(unit, labelFor, timeSeries = false) {
   };
 }
 
-export function comparisonOption(source, field, title, percent = false) {
-  const rows = (source.rows || []).filter(row => typeof row?.[field] === 'number' && Number.isFinite(row[field])).slice(0, 12);
-  const label = row => [row.name || row.model || row.key, row.effort, row.harness].filter(Boolean).join(' · ');
+export function comparisonOption(source, field, title, { compact = false, detailFor } = {}) {
+  const metadata = metric(field);
+  if (!metadata) return null;
+  const { unit, precision } = metadata;
+  const rows = rankedRows(source, field).slice(0, 12);
+  const percent = unit === '%';
+  const minimum = Math.min(0, ...rows.map(row => row[field]));
+  const maximum = Math.max(0, ...rows.map(row => row[field]));
+  const valueLabel = new Intl.NumberFormat('en', { maximumFractionDigits: precision });
+  const statusColor = { operational: '#27845e', degraded: '#b77a19', error: '#c34e4e', unknown: '#7b8593' };
   return {
     animation: false, aria: { enabled: true },
-    tooltip: metricTooltip(percent ? '%' : field === 'averageCostUsd' ? 'USD' : field.endsWith('Ms') ? 'ms' : 'IQ',
-      item => {
-        const row = rows[item.dataIndex];
-        return row ? [row.name || row.model || row.key, row.effort, row.harness, row.config].filter(Boolean).join('\n') : item.name;
-      }),
-    grid: { left: 8, right: 38, top: 28, bottom: 12, containLabel: true },
-    xAxis: { type: 'value', name: percent ? '%' : field === 'averageCostUsd' ? 'USD' : field.endsWith('Ms') ? 'ms' : 'IQ', nameLocation: 'middle', nameGap: 18,
-      position: 'top', splitNumber: 2, ...(percent ? { max: 100 } : {}), axisLabel: {
+    tooltip: { ...metricTooltip(unit, item => {
+      const row = rows[item.dataIndex];
+      return row ? [row.name || row.model || row.key, row.effort, row.harness, row.config, detailFor?.(row)].filter(Boolean).join('\n') : item.name;
+    }), triggerOn: 'mousemove|click' },
+    grid: { left: 6, right: 44, top: 26, bottom: 8, containLabel: true },
+    xAxis: { type: 'value', min: minimum, name: unit, nameLocation: 'middle', nameGap: 18,
+      position: 'top', splitNumber: compact ? 2 : 4, ...(percent ? { max: 100 } : minimum < 0 && maximum === 0 ? { max: 0 } : {}), axisLabel: {
         hideOverlap: true, formatter: value => percent ? `${value}%`
-          : field.endsWith('Ms') && Math.abs(value) >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value),
+          : unit === 'ms' && Math.abs(value) >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value),
       } },
-    yAxis: { type: 'category', inverse: true, data: rows.map(label),
-      axisLabel: { width: 105, overflow: 'truncate', fontSize: 11 } },
-    series: [{ type: 'bar', name: title, barMaxWidth: 18,
-      data: rows.map(row => field === 'latencyMs' ? { value: row[field],
-        itemStyle: { color: ({ operational: '#27845e', degraded: '#b77a19', error: '#c34e4e', unknown: '#7b8593' })[row.status] || '#7b8593' } }
+    yAxis: { type: 'category', inverse: true, data: rows.map(rankingLabel),
+      axisLabel: { width: compact ? 78 : 135, overflow: 'truncate', fontSize: 11 } },
+    series: [{ type: 'bar', name: title, barMaxWidth: 16, itemStyle: { borderRadius: [0, 3, 3, 0] },
+      data: rows.map(row => source.id === 'aixhan' ? { value: row[field],
+        itemStyle: { color: statusColor[row.status] || statusColor.unknown } }
         : percent ? row[field] * 100 : row[field]),
-      label: { show: true, position: 'right', fontSize: 10,
-        formatter: item => percent ? `${Math.round(item.value * 10) / 10}%`
-          : String(Math.round(item.value * 100) / 100) } }],
+      label: { show: true, position: minimum < 0 ? 'inside' : 'right', fontSize: 10,
+        formatter: item => valueLabel.format(item.value) + (percent ? '%' : '') } }],
   };
 }
 
@@ -248,6 +293,9 @@ export function activateOperatorUi(host) {
       flexDirection: 'column',
       gap: tokens.spacingVerticalL,
     },
+    section: { display: 'grid', gap: tokens.spacingVerticalS, minWidth: 0 },
+    metricControl: { display: 'grid', gap: tokens.spacingVerticalXXS, justifyItems: 'start', minWidth: 0 },
+    metricLabel: { '@container (max-width: 480px)': { width: '100%' } },
     header: {
       display: 'flex',
       alignItems: 'center',
@@ -277,6 +325,7 @@ export function activateOperatorUi(host) {
       padding: tokens.spacingHorizontalL,
       minWidth: 0,
       overflowWrap: 'anywhere',
+      containerType: 'inline-size',
       border: `1px solid ${tokens.colorNeutralStroke2}`,
       borderRadius: tokens.borderRadiusLarge,
       backgroundColor: tokens.colorNeutralBackground1,
@@ -298,7 +347,8 @@ export function activateOperatorUi(host) {
     values: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: tokens.spacingHorizontalS, margin: 0 },
     value: { margin: 0, overflowWrap: 'anywhere' },
     chart: { width: '100%', minWidth: 0 },
-    select: { maxWidth: '100%', minWidth: 0, padding: '8px', color: tokens.colorNeutralForeground1, backgroundColor: tokens.colorNeutralBackground1 },
+    select: { maxWidth: '100%', minWidth: 0, padding: '8px', color: tokens.colorNeutralForeground1, backgroundColor: tokens.colorNeutralBackground1,
+      '@container (max-width: 480px)': { display: 'block', width: '100%', marginBlockStart: tokens.spacingVerticalXXS } },
 
     center: {
       display: 'flex',
@@ -320,10 +370,11 @@ export function activateOperatorUi(host) {
     const dateLocale = lang === 'zh' ? 'zh-CN' : 'en-US';
     const text = (pair) => pair[lang];
 
-    const [snapshot, setSnapshot] = useState(null);
-    const [failure, setFailure] = useState(null);
-    const [initialLoading, setInitialLoading] = useState(true);
-    const [refreshing, setRefreshing] = useState(false);
+    const [loads, setLoads] = useState({});
+    const primary = loads[ENDPOINT_ID];
+    const frontier = loads[FRONTIER_ENDPOINT];
+    const snapshots = [primary?.snapshot, frontier?.snapshot].filter(Boolean);
+    const refreshing = Boolean(primary?.loading || frontier?.loading);
     const [reloadKey, setReloadKey] = useState(0);
     const [metrics, setMetrics] = useState({});
     const [healthKey, setHealthKey] = useState('');
@@ -337,22 +388,22 @@ export function activateOperatorUi(host) {
     useEffect(() => {
       const controller = new AbortController();
       let active = true;
-      setRefreshing(true);
-      props.api.loadServiceData(ENDPOINT_ID, controller.signal).then((response) => {
-        if (!active) return;
-        const data = runtimeSnapshot(response);
-        const captured = data.generatedAt === null ? null : response.provenance?.fetched_at;
-        setSnapshot({ ...data, collectionFetchedAt: typeof captured === 'number' && Number.isFinite(captured)
-          && captured > 0 && captured <= Date.now() + MAX_CLOCK_SKEW_MS ? new Date(captured).toISOString() : null });
-        setFailure(null);
-        setInitialLoading(false);
-        setRefreshing(false);
-      }).catch((reason) => {
-        if (!active || (reason && reason.name === 'AbortError')) return;
-        setFailure(reason);
-        setInitialLoading(false);
-        setRefreshing(false);
-      });
+      for (const endpoint of [ENDPOINT_ID, FRONTIER_ENDPOINT]) {
+        const update = patch => {
+          if (active) setLoads(current => ({ ...current, [endpoint]: { ...current[endpoint], ...patch } }));
+        };
+        update({ loading: true, failure: null });
+        Promise.resolve().then(() => active ? props.api.loadServiceData(endpoint, controller.signal) : null).then((response) => {
+          if (!active) return;
+          const data = runtimeSnapshot(response, Date.now(), endpoint);
+          const captured = data.generatedAt === null ? null : response.provenance?.fetched_at;
+          update({ snapshot: { ...data, collectionFetchedAt: typeof captured === 'number' && Number.isFinite(captured)
+            && captured > 0 && captured <= Date.now() + MAX_CLOCK_SKEW_MS ? new Date(captured).toISOString() : null },
+            loading: false, failure: null });
+        }).catch((reason) => {
+          if (active && reason?.name !== 'AbortError') update({ failure: reason || new Error(), loading: false });
+        });
+      }
       return () => {
         active = false;
         controller.abort();
@@ -360,15 +411,16 @@ export function activateOperatorUi(host) {
     }, [props.api, reloadKey]);
 
     const formats = useMemo(() => ({
+      civilDate: new Intl.DateTimeFormat(dateLocale, { dateStyle: 'medium', timeZone: 'UTC' }),
       date: new Intl.DateTimeFormat(dateLocale, { dateStyle: 'medium', timeStyle: 'medium' }),
       number: new Intl.NumberFormat(dateLocale),
       percent: new Intl.NumberFormat(dateLocale, { style: 'percent', maximumFractionDigits: 1 }),
-      currency: new Intl.NumberFormat(dateLocale, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }),
+      currency: new Intl.NumberFormat(dateLocale, { style: 'currency', currency: 'USD', maximumFractionDigits: METRICS.averageCostUsd.precision }),
     }), [dateLocale]);
 
-    const formatDate = (value) => {
+    const formatDate = (value, dateOnly = false) => {
       const time = Date.parse(value);
-      return Number.isFinite(time) && time > 0 ? formats.date.format(new Date(time)) : '—';
+      return Number.isFinite(time) && time > 0 ? (dateOnly ? formats.civilDate : formats.date).format(new Date(time)) : '—';
     };
 
     const formatCell = (column, value) => {
@@ -380,15 +432,17 @@ export function activateOperatorUi(host) {
       if (column === 'effort' && value === 'unspecified') return lang === 'zh' ? '未注明' : 'Unspecified';
       if (DATE_COLUMNS.has(column)) return formatDate(value);
       if (typeof value === 'number') {
-        if (PERCENT_COLUMNS.has(column)) return formats.percent.format(value);
-        if (CURRENCY_COLUMNS.has(column)) return formats.currency.format(value);
+        if (column === 'confidenceHalfWidth') return `± ${formats.number.format(Number((value * 100).toFixed(METRICS.confidenceHalfWidth.precision)))}`;
+        if (metric(column)?.unit === '%') return formats.percent.format(value);
+        if (metric(column)?.unit === 'USD') return formats.currency.format(value);
         return formats.number.format(value);
       }
       if (typeof value === 'boolean') return text(value ? STRINGS.yes : STRINGS.no);
       return String(value);
     };
 
-    const columnLabel = (column) => {
+    const columnLabel = (column, sourceId) => {
+      if (sourceId === 'frontierphysics' && column === 'passRate') return lang === 'zh' ? '审计通过率' : 'Audited pass rate';
       const entry = COLUMN_LABELS[column];
       return entry ? text(entry) : column;
     };
@@ -403,36 +457,29 @@ export function activateOperatorUi(host) {
       onClick: reload,
     }, refreshing ? text(STRINGS.refreshing) : text(STRINGS.refresh));
 
-    if (initialLoading) {
-      return h('div', { className: styles.root },
-        h('div', { className: styles.header },
-          h(Text, { as: 'h2', size: 600, weight: 'semibold' }, title)),
-        h('div', { className: styles.center, role: 'status' },
-          h(Spinner, { size: 'large', label: text(STRINGS.loading), labelPosition: 'below' })));
+    const sources = new Map();
+    for (const snapshot of snapshots) {
+      const endpoint = snapshot === frontier?.snapshot ? frontier : primary;
+      for (const source of snapshotSources(snapshot)) sources.set(source.id, { source, snapshot, loadFailed: Boolean(endpoint?.failure) });
     }
-
-    if (failure) {
-      return h('div', { className: styles.root },
-        h('div', { className: styles.header },
-          h(Text, { as: 'h2', size: 600, weight: 'semibold' }, title),
-          refreshButton),
-        h('div', { className: styles.center, role: 'alert' },
-          h(Text, { size: 400, weight: 'semibold' }, text(STRINGS.loadFailed)),
-          h(Caption1, null, text(STRINGS.retryHelp)),
-          h(Button, { appearance: 'secondary', onClick: reload }, text(STRINGS.tryAgain))));
-    }
-
-    const sources = snapshot ? snapshotSources(snapshot) : [];
+    const groupUpdatedAt = snapshots.map(snapshot => snapshot.generatedAt).filter(Boolean).sort().at(-1);
+    const frontierLabel = lang === 'zh' ? '前沿物理题评测' : 'FrontierPhysics';
+    const endpointState = (entry, label) => entry?.failure && !entry?.snapshot
+      ? h('div', { className: styles.card, role: 'status' },
+          h(Text, { weight: 'semibold' }, label),
+          h(Caption1, null, text(STRINGS.loadFailed)))
+      : !entry?.snapshot ? h('div', { className: styles.card, role: 'status' },
+          h(Spinner, { size: 'small', label })) : null;
 
     const renderRecords = (source) => {
-      const rows = Array.isArray(source.rows) ? source.rows.slice(0, MAX_ROWS) : [];
-      if (!rows.length) return h(Caption1, null, text(STRINGS.emptyRows));
+      const rows = sourceRows(source);
+      if (!rows.length) return h(Caption1, null, text(sourceView(source.id)?.kind === 'benchmarks' ? STRINGS.noScores : STRINGS.emptyRows));
       return h('details', null,
-        h('summary', { style: { cursor: 'pointer', padding: '8px 0' } }, text(STRINGS.details), ` (${rows.length})`),
+        h('summary', { style: { cursor: 'pointer', padding: '8px 0' } }, lang === 'zh' ? `查看全部 ${rows.length} 条记录` : `View all ${rows.length} records`),
         h('div', { className: styles.records }, rows.map((row, index) => h('article', {
           key: `${row?.key || 'record'}:${index}`, className: styles.record,
         }, h('dl', { className: styles.values }, columnsOf([row]).map(column => h(React.Fragment, { key: column },
-          h('dt', null, columnLabel(column)),
+          h('dt', null, columnLabel(column, source.id)),
           h('dd', { className: styles.value }, formatCell(column, row[column])))))))));
     };
 
@@ -442,24 +489,32 @@ export function activateOperatorUi(host) {
       : h(Caption1, null, text(STRINGS.noChart));
 
     const renderCharts = (source) => {
-      const rows = Array.isArray(source.rows) ? source.rows.slice(0, MAX_ROWS) : [];
+      const rows = sourceRows(source);
       if (!rows.length) return null;
-      const choices = source.id === 'aixhan' ? ['latencyMs', 'pingLatencyMs', 'status']
-        : source.id === 'deepswe' ? ['passRate', 'passAt4', 'averageCostUsd']
-        : source.id === 'codexradar' ? ['iq', 'softwareIq', 'visualIq'] : [];
+      const choices = sourceView(source.id)?.fields
+        ?? Object.keys(METRICS).filter(field => rankedRows(source, field).length && METRICS[field].direction);
       if (!choices.length) return null;
       const field = choices.includes(metrics[source.id]) ? metrics[source.id] : choices[0];
-      const label = columnLabel(field);
-      const count = rows.filter(row => typeof row[field] === 'number').slice(0, 12).length;
+      const label = columnLabel(field, source.id);
+      const ranking = rankedRows(source, field);
+      const count = Math.min(ranking.length, 12);
+      const selectedMetric = metric(field);
+      const direction = selectedMetric?.direction;
+      const detailFor = row => source.id === 'frontierphysics'
+        ? (lang === 'zh' ? `${row.taskCount} 道任务，计划 ${row.scheduledRuns} 次运行\n95% 区间：${formatCell('confidenceHalfWidth', row.confidenceHalfWidth)} 百分点`
+          : `${row.taskCount} tasks, ${row.scheduledRuns} scheduled runs\n95% interval: ${formatCell('confidenceHalfWidth', row.confidenceHalfWidth)} pp`) : undefined;
       const selected = rows.find(row => row.key === healthKey) || rows[0];
       const hasHistory = source.id === 'aixhan' && rows.some(row => row.sample0At);
       return h('div', { className: styles.chart },
-        h('label', null, lang === 'zh' ? '图表指标 ' : 'Chart metric ',
-          h(Select || 'select', { className: styles.select, value: field,
-            onChange: event => setMetrics(value => ({ ...value, [source.id]: event.target.value })),
-            'aria-label': `${source.label} ${lang === 'zh' ? '图表指标' : 'chart metric'}` },
-            choices.map(value => h('option', { key: value, value }, columnLabel(value))))),
-        h(Caption1, null, lang === 'zh' ? `图中最多展示 12 条，完整数值见下方记录。` : 'Chart shows up to 12 records. All collected values are listed below.'),
+        h('div', { className: styles.metricControl },
+          choices.length > 1 ? h('label', { className: styles.metricLabel }, lang === 'zh' ? '图表指标 ' : 'Chart metric ',
+            h(Select || 'select', { className: styles.select, value: field,
+              onChange: event => setMetrics(value => ({ ...value, [source.id]: event.target.value })),
+              'aria-label': `${source.label} ${lang === 'zh' ? '图表指标' : 'chart metric'}` },
+              choices.map(value => h('option', { key: value, value }, columnLabel(value, source.id))))) : h(Text, { weight: 'semibold' }, label),
+          direction ? h(Caption1, null, `${selectedMetric.unit} · ${text(STRINGS[direction])}`) : null,
+          count ? h(Caption1, null, lang === 'zh' ? `前 ${count} / 共 ${ranking.length} 条有效记录`
+            : `Top ${count} of ${ranking.length} scored records`) : null),
         source.id === 'aixhan' ? h('div', { className: styles.cardHeader }, ['operational', 'degraded', 'error', 'unknown'].map(status =>
           h(Badge, { key: status, appearance: 'tint', color: ({ operational: 'success', degraded: 'warning', error: 'danger', unknown: 'subtle' })[status] },
             `${text(STRINGS[status])} ${rows.filter(row => (['operational','degraded','error'].includes(row.status) ? row.status : 'unknown') === status).length}`))) : null,
@@ -470,10 +525,10 @@ export function activateOperatorUi(host) {
           yAxis: { type: 'value', minInterval: 1, name: lang === 'zh' ? '提供方数' : 'Providers' },
           series: [{ type: 'bar', data: ['operational', 'degraded', 'error', 'unknown'].map(value => rows.filter(row =>
             (['operational','degraded','error'].includes(row.status) ? row.status : 'unknown') === value).length) }],
-        }, label, 220) : count ? chart(comparisonOption(source, field, label, ['passRate', 'passAt4'].includes(field)), label, Math.max(180, count * 38 + 58))
+        }, label, 220) : count ? chart(comparisonOption(source, field, label, { compact: props.compact, detailFor }), label, Math.max(180, count * 38 + 58))
           : h(Caption1, null, text(STRINGS.noMetric)),
         hasHistory ? h('div', null,
-          h('label', null, text(STRINGS.history), ' ',
+          h('label', { className: styles.metricLabel }, text(STRINGS.history), ' ',
             h(Select || 'select', { className: styles.select, value: selected.key, onChange: event => setHealthKey(event.target.value),
               'aria-label': lang === 'zh' ? '选择探测提供方' : 'Select checked provider' },
               rows.map(row => h('option', { key: row.key, value: row.key }, row.name || row.key)))),
@@ -485,13 +540,13 @@ export function activateOperatorUi(host) {
                 `${formatDate(selected[`sample${index}At`])} · ${formatCell('status', selected[`sample${index}Status`])} · ${formatCell('latencyMs', selected[`sample${index}LatencyMs`])} ms`) : null)))) : null);
     };
 
-    const renderSource = (source) => {
-      const status = freshnessReason({ ...source, collectionStale: snapshot.collectionStale, fetchedAt: snapshot.collectionFetchedAt || source.fetchedAt }, now);
+    const renderSource = ({ source, snapshot, loadFailed }) => {
+      const view = sourceView(source.id);
+      const status = freshnessReason({ ...source, collectionStale: snapshot.collectionStale || loadFailed, fetchedAt: snapshot.collectionFetchedAt || source.fetchedAt }, now);
       const sourceHref = safeSourceHref(source.pageUrl);
       const metaItems = [
         `${text(STRINGS.fetchedAt)}: ${formatDate(snapshot.collectionFetchedAt)}`,
-        `${source.id === 'aixhan' ? (lang === 'zh' ? '最近探测' : 'Latest check') : (lang === 'zh' ? '来源数据发布' : 'Source data published')}: ${formatDate(source.sourceUpdatedAt)}`,
-        `${lang === 'zh' ? '来源响应 / 采集时间' : 'Source response / collection time'}: ${formatDate(source.fetchedAt)}`,
+        `${view?.kind === 'probes' ? (lang === 'zh' ? '最近探测' : 'Latest check') : (lang === 'zh' ? '来源更新时间' : 'Source updated')}: ${formatDate(source.sourceUpdatedAt, view?.dateOnly)}`,
       ];
       if (source.error || status === 'error') metaItems.push(text(STRINGS.unavailable));
       if (status === 'sourceOld') metaItems.push(text(STRINGS.sourceOldHelp));
@@ -499,33 +554,37 @@ export function activateOperatorUi(host) {
       if (status === 'stale') metaItems.push(text(STRINGS.cachedHelp));
       return h('section', { key: source.id || source.label, className: styles.card },
         h('div', { className: styles.cardHeader },
-          h(Text, { as: 'h3', size: 500, weight: 'semibold' }, source.label),
+          h(Text, { as: 'h4', size: 500, weight: 'semibold' }, source.label),
           h(Badge, { appearance: 'filled', color: BADGE_COLORS[status] }, text(status === 'error' ? STRINGS.sourceError : STRINGS[status]))),
+        view?.scope ? h(Caption1, null, text(STRINGS[view.scope])) : null,
+        renderCharts(source),
+        renderRecords(source),
         h('div', { className: styles.meta },
           metaItems.map((item) => h(Caption1, { key: item }, item)),
           sourceHref
             ? h(Link, { href: sourceHref, target: '_blank', rel: 'noopener noreferrer' }, text(STRINGS.openPage))
-            : null),
-        h(Caption1, null, text(STRINGS[source.id === 'aixhan' ? 'scopeHealth' : source.id === 'deepswe' ? 'scopeSwe' : 'scopeRadar'])),
-        renderCharts(source),
-        renderRecords(source));
+            : null));
     };
 
     return h('div', { className: styles.root },
       h('div', { className: styles.header },
         h(Text, { as: 'h2', size: 600, weight: 'semibold' }, title),
         h('div', { className: styles.headerMeta },
-          snapshot && snapshot.generatedAt
-            ? h(Caption1, null, `${text(STRINGS.updated)}: ${formatDate(snapshot.generatedAt)}`)
+          groupUpdatedAt
+            ? h(Caption1, null, `${text(STRINGS.updated)}: ${formatDate(groupUpdatedAt)}`)
             : null,
           refreshing ? h(Spinner, { size: 'tiny' }) : null,
           refreshButton)),
       h(Caption1, null, text(STRINGS.refreshHelp)),
-      sources.length === 0
-        ? h('div', { className: styles.center, role: 'status' },
-            h(Caption1, null, text(STRINGS.emptySources)))
-        : h('div', { className: mergeClasses(styles.grid, props.compact && styles.gridCompact) },
-            sources.map(renderSource)));
+      ['probes', 'benchmarks'].map(kind => {
+        const grouped = [...sources.values()].filter(({ source }) => (sourceView(source.id)?.kind ?? 'benchmarks') === kind);
+        const state = kind === 'probes' ? endpointState(primary, text(STRINGS.loading))
+          : sources.has(FRONTIER_ENDPOINT) && !frontier?.failure ? null : endpointState(frontier, frontierLabel);
+        return grouped.length || state ? h('section', { key: kind, className: styles.section },
+          h(Text, { as: 'h3', size: 500, weight: 'semibold' }, text(STRINGS[kind])),
+          h('div', { className: mergeClasses(styles.grid, props.compact && styles.gridCompact) }, grouped.map(renderSource), state)) : null;
+      }));
+
   }
 
   return host.defineOperatorUiPackage({

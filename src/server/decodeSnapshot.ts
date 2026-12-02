@@ -7,7 +7,7 @@ import type {
   SourceSnapshot,
 } from '../shared/types.js';
 import { isSourceId, type SourceRow } from '../shared/types.js';
-import { MAX_SOURCES, MAX_ROWS, MAX_CLOCK_SKEW_MS } from '../shared/limits.js';
+import { MAX_SOURCES, maxSourceRows, MAX_CLOCK_SKEW_MS } from '../shared/limits.js';
 import { scalarRow } from '../shared/rows.js';
 import { refreshSourceStatus } from '../shared/freshness.js';
 
@@ -105,18 +105,43 @@ function aixHanRow(value: unknown): AixHanRow | null {
   return row as unknown as AixHanRow;
 }
 
+function frontierPhysicsRow(value: unknown): SourceRow | null {
+  const row = scalarRow(value);
+  if (!row || Object.keys(row).length !== 7 || !text(row.model, 80) || !text(row.harness, 80)
+    || ![row.model, row.harness].every(label => /^[\x20-\x7e]+$/.test(label) && !/[<>]/.test(label) && label.trim() === label)
+    || row.key !== JSON.stringify([row.model, row.harness])
+    || !boundedNumber(row.passRate, 0, 1) || !boundedNumber(row.confidenceHalfWidth, 0, 1)
+    || !boundedNumber(row.scheduledRuns, 1, 99_999) || !Number.isInteger(row.scheduledRuns)
+    || !boundedNumber(row.taskCount, 1, row.scheduledRuns) || !Number.isInteger(row.taskCount)) return null;
+  return row;
+}
+
 const rowDecoders: Record<string, (value: unknown) => SourceRow | null> = {
-  codexradar: codexRadarRow, deepswe: deepSweRow, aixhan: aixHanRow,
+  codexradar: codexRadarRow, deepswe: deepSweRow, aixhan: aixHanRow, frontierphysics: frontierPhysicsRow,
 };
 
 function source(value: unknown): SourceSnapshot | null {
   const candidate = record(value);
   if (!candidate || typeof candidate.id !== 'string' || !isSourceId(candidate.id)
-    || !sourceMeta(candidate, candidate.id) || !Array.isArray(candidate.rows) || candidate.rows.length > MAX_ROWS) return null;
+    || !sourceMeta(candidate, candidate.id) || !Array.isArray(candidate.rows) || candidate.rows.length > maxSourceRows(candidate.id)) return null;
   const id = candidate.id;
   const decode = Object.hasOwn(rowDecoders, id) ? rowDecoders[id]! : scalarRow;
   const rows = candidate.rows.map((row) => scalarRow(row) && decode(row));
   if (rows.some((row) => row === null)) return null;
+  if (id === 'frontierphysics' && candidate.status === 'error'
+    && (candidate.sourceUpdatedAt !== null || rows.length !== 0)) return null;
+  if (id === 'frontierphysics' && candidate.status !== 'error') {
+    if (typeof candidate.sourceUpdatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/.test(candidate.sourceUpdatedAt)
+      || new Date(candidate.sourceUpdatedAt).toISOString() !== candidate.sourceUpdatedAt
+      || rows.length === 0 || new Set(rows.map(row => row!.key)).size !== rows.length) return null;
+    const first = rows[0]!;
+    if (rows.some((row, i) => {
+      const previous = rows[i - 1];
+      return row!.scheduledRuns !== first.scheduledRuns || row!.taskCount !== first.taskCount
+        || (previous && (Number(previous.passRate) < Number(row!.passRate)
+          || (previous.passRate === row!.passRate && previous.key > row!.key)));
+    })) return null;
+  }
   return { ...candidate, id, rows } as unknown as SourceSnapshot;
 }
 

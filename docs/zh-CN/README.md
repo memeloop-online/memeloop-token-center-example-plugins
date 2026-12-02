@@ -2,7 +2,7 @@
 
 [English](../../README.md)
 
-安装后，插件在 Operator「监控」中添加「模型健康与能力」页签，展示 Codex Radar、DeepSWE 和 CDK 模型健康的公开数据。来源名称、采集时间、观测时间和结果集中呈现。
+安装后，插件在 Operator「监控」中添加「模型健康与能力」页签，展示 Codex Radar、DeepSWE、FrontierPhysics 和 CDK 模型健康的公开数据。来源名称、采集时间、观测时间和结果集中呈现。
 
 ## 安装与使用
 

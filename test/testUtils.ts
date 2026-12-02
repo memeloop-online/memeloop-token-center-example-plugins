@@ -18,6 +18,7 @@ export function fixtureFetch(
     codexradar: fixture('codexradar.json'),
     deepswe: fixture('deepswe.json'),
     aixhan: fixture('aixhan.json'),
+    frontierphysics: fixtureText('frontierphysics.html'),
   },
   robots = fixtureText('robots/allow-all.txt'),
   statuses: Partial<Record<string, number>> = {},
@@ -31,6 +32,7 @@ export function fixtureFetch(
     const status = url === spec.endpoint ? statuses[spec.source] ?? 200 : 200;
     if (status !== 200) return new Response('temporary failure', { status });
     if (url === spec.robotsUrl) return new Response(robots, { status: 200, headers: { 'content-type': 'text/plain' } });
+    if (spec.format === 'html') return new Response(String(bodies[spec.source] ?? ''), { status: 200, headers: { 'content-type': 'text/html' } });
     return new Response(JSON.stringify(bodies[spec.source]), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   return { fetch: fetcher, calls };

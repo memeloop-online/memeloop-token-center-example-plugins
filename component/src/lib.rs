@@ -3,6 +3,7 @@ use chrono::{DateTime, SecondsFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 wit_bindgen::generate!({ path: "../wit", world: "service-data-plugin" });
+mod frontier;
 struct Collector;
 export!(Collector);
 
@@ -15,17 +16,24 @@ struct Source {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Config { sources: Vec<Source> }
-fn config(input: &str) -> Result<Config, String> {
+fn config(input: &str) -> Result<(Config, &'static str), String> {
     let value: Value = serde_json::from_str(input).map_err(|_| "invalid_config")?;
     let approved: Value = serde_json::from_str(include_str!("../sources.json")).unwrap();
-    if value != approved { return Err("unapproved_source_config".into()); }
-    serde_json::from_value(value).map_err(|_| "invalid_config".into())
+    let all = approved["sources"].as_array().unwrap();
+    let configured = value["sources"].as_array().ok_or("invalid_config")?;
+    let collector = if configured == &all[..3] { "health-three-source-v1" }
+        else if configured == &all[3..] { "frontierphysics-v1" }
+        else { return Err("unapproved_source_config".into()); };
+    Ok((serde_json::from_value(value).map_err(|_| "invalid_config")?, collector))
 }
 fn date(value: &Value) -> Option<String> {
     DateTime::parse_from_rfc3339(value.as_str()?).ok().map(|v| v.with_timezone(&chrono::Utc).to_rfc3339_opts(SecondsFormat::Millis, true))
 }
 fn text(value: &Value) -> String {
-    value.as_str().unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect::<String>().trim().into()
+    clean_text(value.as_str())
+}
+fn clean_text(value: Option<&str>) -> String {
+    value.unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect::<String>().trim().into()
 }
 fn num(value: &Value) -> Value {
     value.as_f64().filter(|v| v.is_finite()).map_or(Value::Null, |v| json!(v))
@@ -39,6 +47,22 @@ fn fraction(value: &Value) -> Option<f64> {
 fn bounded(value: &Value, max: f64) -> Value {
     value.as_f64().filter(|v| *v >= 0.0 && *v <= max).map_or(Value::Null, |v| json!(v))
 }
+mod aixhan;
+
+fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
+    if source.normalizer == "aixhan_v1" {
+        // The typed fast path ignores fields outside the projection. If an
+        // individual field changes type, preserve the tolerant legacy parsing.
+        match serde_json::from_slice(body) {
+            Ok(data) => return aixhan::rows(data),
+            Err(error) if !error.is_data() => return Err("invalid_json".into()),
+            Err(_) => {}
+        }
+    }
+    let body: Value = serde_json::from_slice(body).map_err(|_| "invalid_json")?;
+    rows(source, &body)
+}
+
 fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), String> {
     let (key, updated) = match source.normalizer.as_str() {
         "codexradar_v1" => ("comprehensive_points", if let Some(values) = body["source_updated_at"].as_object() {
@@ -58,18 +82,20 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
             for value in item.get("latest").filter(|v| v.is_object()).into_iter()
                 .chain(item["items"].as_array().into_iter().flatten()) {
                 let checked = value["checkedAt"].as_str().and_then(|raw|
-                    date_cache.entry(raw).or_insert_with(|| date(&value["checkedAt"])).clone());
-                if let Some(at) = &checked {
+                    date_cache.entry(raw).or_insert_with(|| date(&value["checkedAt"])).as_deref());
+                if let Some(at) = checked {
                     if !history.iter().any(|(seen,_)| seen == at) {
-                        let position = history.iter().position(|(seen,_)| seen < at).unwrap_or(history.len());
+                        let position = history.iter().position(|(seen,_)| seen.as_str() < at).unwrap_or(history.len());
                         if position < 6 {
-                            history.insert(position, (at.clone(),value));
+                            history.insert(position, (at.to_owned(),value));
                             history.truncate(6);
                         }
                     }
                 }
                 // Prefer the declared latest observation on timestamp ties, like the TS adapter.
-                if newest.as_ref().is_none_or(|(best,_)| &checked > best) { newest = Some((checked,value)); }
+                if newest.as_ref().is_none_or(|(best,_)| checked > best.as_deref()) {
+                    newest = Some((checked.map(str::to_owned),value));
+                }
             }
             let Some((_,latest)) = newest else { continue; };
             let mut name = text(&latest["name"]);
@@ -174,9 +200,9 @@ fn host_failure(error: String) -> &'static str {
         _ => "network",
     }
 }
-fn request(url: &str, robots: bool, attempts: &mut u32) -> Result<(Vec<u8>, Option<String>), String> {
-    let headers = json!({"accept":if robots {"text/plain"} else {"application/json"},
-        "user-agent":"mtc-health-intelligence/1.3.2 (public-readonly)"}).to_string();
+fn request(url: &str, robots: bool, html: bool, attempts: &mut u32) -> Result<(Vec<u8>, Option<String>), String> {
+    let headers = json!({"accept":if robots {"text/plain"} else if html {"text/html"} else {"application/json"},
+        "user-agent":"mtc-health-intelligence/1.4.0 (public-readonly)"}).to_string();
     if robots {
         // Metadata-only preflight avoids downloading HTML app shells as robots text.
         // Unsupported HEAD falls back to the same bounded GET rules below.
@@ -201,7 +227,9 @@ fn request(url: &str, robots: bool, attempts: &mut u32) -> Result<(Vec<u8>, Opti
     if robots && (status == 404 || status == 410) { return Ok((vec![],None)); }
     if !(200..300).contains(&status) { return Err("http_status".into()); }
     let content_type = envelope.headers["content-type"].as_str().unwrap_or("").to_lowercase();
-    if content_type.contains("text/html") {
+    if html {
+        if content_type.split(';').next().map(str::trim) != Some("text/html") { return Err("content_type".into()); }
+    } else if content_type.contains("text/html") {
         if robots { return Ok((vec![],None)); }
         return Err("content_type".into());
     }
@@ -225,7 +253,10 @@ const SOURCE_ERRORS: &[&str] = &["network", "network_destination", "network_requ
     "content_type", "robots_unavailable", "robots_denied", "missing_source_date", "invalid_json", "invalid_payload"];
 // Rebuild only the bounded canonical rows through the same normalizers. Equality
 // rejects extra fields, altered keys, out-of-range numbers and unsorted rows.
-fn valid_compact_rows(source: &Source, value: &CompactSource) -> bool {
+fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
+    if source.normalizer == "frontierphysics_v1" {
+        return frontier::valid(&mut value.rows, value.source_updated_at.as_deref());
+    }
     if value.rows.len() > 24 { return false; }
     let input: Vec<Value> = value.rows.iter().map(|r| match source.normalizer.as_str() {
         "codexradar_v1" => json!({"model":r["model"],"effort":r["effort"],"iq":r["iq"],
@@ -251,21 +282,39 @@ fn valid_compact_rows(source: &Source, value: &CompactSource) -> bool {
     // by the 24-row ranking cap; its canonical date is validated separately.
     rows(source, &body).is_ok_and(|(_, rows)| rows == value.rows)
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicSource<'a> {
+    id: &'a str, label: &'a str, page_url: &'a str, endpoint: &'a str, status: &'a str,
+    fetched_at: String, source_updated_at: Option<String>, max_observation_age_seconds: u64,
+    attempts: u32, error: Option<String>, rows: Vec<Value>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicSnapshot<'a> {
+    schema_version: u8, generated_at: String, sources: Vec<PublicSource<'a>>,
+}
+
 impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
     fn collect(id: String, input: String) -> Result<String,String> {
-        if id != "health-three-source-v1" { return Err("invalid_collector".into()); }
-        let config = config(&input)?;
+        let (config, collector) = config(&input)?;
+        if id != collector { return Err("invalid_collector".into()); }
         let mut values = Vec::new();
         let mut successful = 0;
         for source in config.sources {
             let mut attempts = 0;
             let result = (|| -> Result<_, String> {
-                let (robots,_) = request(&source.robots_url,true,&mut attempts)?;
+                let (robots,_) = request(&source.robots_url,true,false,&mut attempts)?;
                 if !robots_allowed(std::str::from_utf8(&robots).map_err(|_| "robots_unavailable")?,&source.data_path) { return Err("robots_denied".into()); }
-                let (body,fetched) = request(&source.endpoint,false,&mut attempts)?;
+                let html = source.normalizer == "frontierphysics_v1";
+                let (body,fetched) = request(&source.endpoint,false,html,&mut attempts)?;
                 let fetched = fetched.ok_or("missing_source_date")?;
-                let body: Value = serde_json::from_slice(&body).map_err(|_| "invalid_json")?;
-                let (updated, rows) = rows(&source,&body)?;
+                let (updated, rows) = if html {
+                    frontier::read(std::str::from_utf8(&body).map_err(|_| "invalid_payload")?)?
+                } else {
+                    json_rows(&source,&body)?
+                };
                 Ok((fetched,updated,rows))
             })();
             let value = match result {
@@ -285,13 +334,13 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
     }
     fn normalize(id: String, input: String, collected: String) -> Result<String,String> {
         if id != "health-snapshot-v1" { return Err("invalid_normalizer".into()); }
-        let config = config(&input)?;
+        let (config, _) = config(&input)?;
         if collected.len() > 1048576 { return Err("body_limit".into()); }
         let values: Vec<CompactSource> = serde_json::from_str(&collected).map_err(|_| "invalid_payload")?;
         if values.len() != config.sources.len() { return Err("invalid_payload".into()); }
         let mut snapshots = Vec::new();
         let mut generated: Option<String> = None;
-        for (source,value) in config.sources.iter().zip(values) {
+        for (source,mut value) in config.sources.iter().zip(values) {
             if value.source != source.source || !(1..=3).contains(&value.attempts) { return Err("invalid_payload".into()); }
             let (status,fetched) = if let Some(error) = &value.error {
                 if !SOURCE_ERRORS.contains(&error.as_str()) || value.fetched_at.is_some() || value.source_updated_at.is_some() || !value.rows.is_empty() {
@@ -300,18 +349,20 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
                 ("error", String::new())
             } else {
                 let fetched = value.fetched_at.as_ref().and_then(|v| date(&json!(v))).ok_or("invalid_source_date")?;
-                if value.source_updated_at.as_ref().is_some_and(|v| date(&json!(v)).as_ref() != Some(v)) || !valid_compact_rows(source,&value) {
+                if value.source_updated_at.as_ref().is_some_and(|v| date(&json!(v)).as_ref() != Some(v)) || !valid_compact_rows(source,&mut value) {
                     return Err("invalid_payload".into());
                 }
                 if generated.as_ref().is_none_or(|v| &fetched > v) { generated = Some(fetched.clone()); }
                 ("ok", fetched)
             };
-            snapshots.push(json!({"id":source.source,"label":source.label,"pageUrl":source.page_url,
-                "endpoint":source.endpoint,"status":status,"fetchedAt":fetched,"sourceUpdatedAt":value.source_updated_at,
-                "maxObservationAgeSeconds":source.max_observation_age_seconds,"attempts":value.attempts,"error":value.error,"rows":value.rows}));
+            snapshots.push(PublicSource { id: &source.source, label: &source.label, page_url: &source.page_url,
+                endpoint: &source.endpoint, status, fetched_at: fetched, source_updated_at: value.source_updated_at,
+                max_observation_age_seconds: source.max_observation_age_seconds, attempts: value.attempts,
+                error: value.error, rows: value.rows });
+
         }
         let generated = generated.ok_or("all_sources_failed")?;
-        let output = serde_json::to_string(&json!({"schemaVersion":1,"generatedAt":generated,"sources":snapshots})).map_err(|_| "component_output")?;
+        let output = serde_json::to_string(&PublicSnapshot { schema_version: 1, generated_at: generated, sources: snapshots }).map_err(|_| "component_output")?;
         if output.len() > 1048576 { return Err("body_limit".into()); }
         Ok(output)
     }

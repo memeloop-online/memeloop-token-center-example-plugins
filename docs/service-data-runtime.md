@@ -8,10 +8,10 @@ service-data envelope.
 ## Configuration and authority
 
 `createRuntimeCollector(config, authority, fetch)` is exported from the server
-package. `config.sources` is required and nonempty, with no implicit three-source
+package. `config.sources` is required and nonempty, with no implicit default
 registry. Each source declares ID, label, HTTPS page/data/robots URLs, exact data
 path, observation lifetime, and one versioned normalizer: `codexradar_v1`,
-`deepswe_v1`, or `aixhan_v1`. Unknown selectors fail closed.
+`deepswe_v1`, `aixhan_v1`, or `frontierphysics_v1`. Unknown selectors fail closed.
 
 Authority comes from the verified manifest, never browser or tenant input.
 Plugin/endpoint identity is `mtc-health-intelligence` / `health-intelligence`.
@@ -66,7 +66,7 @@ execution deadline and body cap. No additional host API or SDK major is needed.
 The component accepts only the exact approved configuration in
 `component/sources.json`, also embedded in the signed manifest. HTTP uses
 fixed public GET/HEAD headers and no automatic retries. HEAD is restricted to the exact robots endpoints: successful HTML metadata and 404/410 skip the robots body, text robots use GET with the existing 65KiB limit, and HEAD 405/501 falls back to bounded GET. Other HEAD failures remain source errors. Robots and data requests for all
-three sources and normalization share the host execution deadline; endpoint
+the sources and normalization share the host execution deadline; endpoint
 `timeout_millis` is 30000, further bounded by the host execution timeout. Ordinary request, robots, JSON and normalization failures are isolated per source with a fixed error code, empty rows and unknown (empty) fetchedAt. Successful sources retain their actual HTTP Date and rows. All sources failing returns an error, preserving the host's durable last-good endpoint snapshot; Wasm traps also remain whole-call failures. Collection normalizes all input rows before ranking and truncating to 24, then emits a compact intermediate payload. Normalize validates its source order, dates, safe errors and canonical bounded rows before producing the unchanged public schema.
 
 The WIT has no clock import. The component requires a valid upstream HTTP Date
@@ -93,7 +93,28 @@ and release evidence include the Wasm digest. No local build/install is needed.
 
 A PR CI artifact is an unsigned review package. Signed publication requires the
 existing master-only publish workflow after reviewed merge. That gate is not
-executed by this PR. Fixture execution is not live three-source acceptance or
-proof that all six HTTP requests fit the configured host deadline. Exact signed
+executed by this PR. Fixture execution does not verify live collection within the host deadline. Exact signed
 artifact installation, live source collection, deadline suitability and cache
 failure/recovery verification remain preproduction acceptance boundaries.
+
+
+FrontierPhysics reads the published audited leaderboard at
+[BenchFlow](https://www.benchflow.ai/frontierphysics). The collector accepts
+`text/html` only for this fixed endpoint, reads the visible audited board
+without executing scripts, verifies the advertised row count and units, and
+rejects partial or duplicate configurations. The figures preserve Overall pass
+rate, the published 95% interval half-width, and the audit's calendar date.
+Scheduled runs and the task count describe the evaluation design. The site
+excludes infrastructure failures from scoring, so scheduled runs are not a
+scored denominator. The fixture uses synthetic names and numbers. The
+FrontierPhysics task repository's code license does not establish a license for
+the website; the plugin links to the source and does not package its HTML.
+
+
+The installed UI reads two independent service-data endpoints. The legacy
+`health-intelligence` endpoint retains Radar, DeepSWE and AixHan. The
+`frontierphysics` endpoint uses the same component and schema with an
+independent 12-second deadline, refresh lease, cache entry and failure backoff.
+The worker visits the primary endpoint first. The UI displays each result as
+soon as it arrives; a FrontierPhysics transport failure cannot replace the
+primary snapshot. The public Pages snapshot continues to aggregate sources.

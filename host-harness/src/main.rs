@@ -24,12 +24,13 @@ impl memeloop::token_center::host::Host for State {
         assert!(body.is_empty());
         let headers: Value = serde_json::from_str(&headers).unwrap();
         assert_eq!(headers.as_object().unwrap().len(), 2);
-        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.3.2 (public-readonly)");
+        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.4.0 (public-readonly)");
         let config: Value = serde_json::from_str(include_str!("../../component/sources.json")).unwrap();
         let source = config["sources"].as_array().unwrap().iter()
             .find(|s| s["endpoint"] == url || s["robotsUrl"] == url).expect("exact approved URL");
         let robots = source["robotsUrl"] == url;
-        assert_eq!(headers["accept"], if robots { "text/plain" } else { "application/json" });
+        let frontier = source["source"] == "frontierphysics";
+        assert_eq!(headers["accept"], if robots { "text/plain" } else if frontier { "text/html" } else { "application/json" });
         assert!(robots || method == "GET", "HEAD is only for exact robots endpoints");
         if robots && method == "GET" { self.robots_gets += 1; }
         if !robots { self.data_calls += 1; }
@@ -41,7 +42,7 @@ impl memeloop::token_center::host::Host for State {
         if robots && method == "HEAD" && self.mode == "head_network" { return Err("private transport exception".into()); }
         if !robots && self.mode == "network" { return Err("private transport exception".into()); }
         let mut bytes = if robots { if self.mode == "robots_denied_one" && source["source"] == "codexradar" {b"User-agent: *\nDisallow: /\n".to_vec()} else {self.robots.as_bytes().to_vec()} }
-            else { std::fs::read(format!("test/fixtures/{}.json", source["source"].as_str().unwrap())).unwrap() };
+            else { std::fs::read(format!("test/fixtures/{}.{}", source["source"].as_str().unwrap(), if frontier { "html" } else { "json" })).unwrap() };
         if !robots && self.mode == "mixed" && source["source"] == "aixhan" {
             bytes = serde_json::to_vec(&json!({"providerTimelines":[
                 {"latest":{"id":"mixed-one","name":"older","status":"error","checkedAt":"2026-09-07T15:00:00+08:00"},
@@ -53,7 +54,21 @@ impl memeloop::token_center::host::Host for State {
         if robots && method == "GET" && matches!(self.mode, "robots_html_large" | "robots_text_large") {
             bytes = vec![b'x'; if self.mode == "robots_html_large" {916_003} else {65_537}];
         }
-        if !robots && matches!(self.mode, "public_sizes" | "near_cap") {
+        if frontier && !robots && self.mode == "public_sizes" {
+            // Synthetic document at published size. Force the scanner through a
+            // pre-board section and through padding within every leaderboard row.
+            const SIZE: usize = 471_098;
+            let fixture = std::str::from_utf8(&bytes).unwrap();
+            let row = "<div class=\"lb-c\" role=\"row\">";
+            let row_pad = format!("{row}<!--{}-->", "x".repeat(5_800));
+            let board = fixture.replace(row, &row_pad);
+            let overhead = "<html><body><!----></body></html>".len();
+            assert!(board.len() < SIZE - overhead);
+            let prefix = "x".repeat(SIZE - board.len() - overhead);
+            let document = format!("<html><body><!--{prefix}-->{board}</body></html>");
+            assert_eq!(document.len(), SIZE);
+            bytes = document.into_bytes();
+        } else if !frontier && !robots && matches!(self.mode, "public_sizes" | "near_cap") {
             bytes = public_size_fixture(source["source"].as_str().unwrap(), bytes, self.mode == "near_cap");
         }
         if !robots && self.mode == "body_cap" && source["source"] == "codexradar" { return Err("plugin HTTP response exceeds its configured body limit".into()); }
@@ -67,13 +82,25 @@ impl memeloop::token_center::host::Host for State {
         }
         if !robots && source["source"] == "codexradar" && self.mode == "partial_json" { bytes = b"not-json".to_vec(); }
         if !robots && source["source"] == "codexradar" && self.mode == "partial_shape" { bytes = b"{}".to_vec(); }
+        if frontier && !robots && self.mode == "html" { bytes = b"<html>Invalid board</html>".to_vec(); }
+        if frontier && !robots {
+            let change = match self.mode {
+                "frontier_date" => Some(("7 September", "07 September")),
+                "frontier_interval" => Some(("± <!-- -->2.3", "2.3")),
+                _ => None,
+            };
+            if let Some((old, new)) = change {
+                bytes = String::from_utf8(bytes).unwrap().replacen(old, new, 1).into_bytes();
+            }
+        }
         let content_length = bytes.len();
         if method == "HEAD" { bytes.clear(); }
         assert!(bytes.len() <= BODY_LIMIT, "same host response body cap");
         let mut envelope = json!({"status": if self.mode == "http_failure" || (!robots && ((self.mode == "partial_0" && source["source"] == "codexradar") || (self.mode == "partial_1" && source["source"] == "deepswe") || (self.mode == "partial_2" && source["source"] == "aixhan"))) {503} else if method == "HEAD" && self.mode == "head_405" {405} else if method == "HEAD" && self.mode == "head_501" {501} else if method == "HEAD" && self.mode == "head_forbidden" {403} else if robots && self.mode == "robots_missing" {404} else if robots && self.mode == "robots_gone" {410} else {200},
-            "headers":{"content-type":if (!robots && self.mode == "html") || (robots && self.mode == "robots_html_large") {"text/html"} else if robots {"text/plain"} else {"application/json"},
+            "headers":{"content-type":if (!robots && self.mode == "html") || (frontier && !robots) || (robots && self.mode == "robots_html_large") {"text/html"} else if robots {"text/plain"} else {"application/json"},
                 "content-length":if robots && self.mode == "robots_html_large" {916_003} else {content_length},
                 "date":"Mon, 07 Sep 2026 07:44:00 GMT"}, "body_base64":STANDARD.encode(bytes)});
+        if frontier && !robots && self.mode == "frontier_content" { envelope["headers"]["content-type"] = json!("application/json"); }
         if !robots && self.mode == "base64" { envelope["body_base64"] = json!("%%%invalid%%%"); }
         if !robots && (self.mode == "missing_date" || (self.mode == "partial_date" && source["source"] == "codexradar")) { envelope["headers"].as_object_mut().unwrap().remove("date"); }
         if Instant::now() >= self.deadline { return Err("plugin execution deadline exceeded".into()); }
@@ -91,6 +118,24 @@ fn public_size_fixture(source: &str, bytes: Vec<u8>, near_cap: bool) -> Vec<u8> 
             94_758
         },
         "aixhan" => {
+            if !near_cap {
+                let timeline = value["providerTimelines"][0].clone();
+                value["providerTimelines"] = json!((0..22).map(|i| {
+                    let mut timeline = timeline.clone();
+                    let mut item = timeline["items"][0].clone();
+                    item["id"] = json!(format!("synthetic-{i:02}"));
+                    item["endpoint"] = json!("https://example.test/api");
+                    timeline["items"] = json!((0..60).map(|j| {
+                        let mut sample = item.clone();
+                        let second = (i * 45 + j) % 983;
+                        sample["checkedAt"] = json!(format!("2026-09-07T15:{:02}:{:02}+08:00", 20 + second / 60, second % 60));
+                        sample
+                    }).collect::<Vec<_>>());
+                    timeline["latest"] = timeline["items"][59].clone();
+                    timeline
+                }).collect::<Vec<_>>());
+                441_710
+            } else {
             let timeline = value["providerTimelines"][0].clone();
             value["providerTimelines"] = json!((0..14).map(|i| {
                 let mut t = timeline.clone();
@@ -100,7 +145,8 @@ fn public_size_fixture(source: &str, bytes: Vec<u8>, near_cap: bool) -> Vec<u8> 
                 t["latest"] = item;
                 t
             }).collect::<Vec<_>>());
-            if near_cap {950_000} else {275_580}
+            950_000
+            }
         },
         _ => return bytes,
     };
@@ -134,12 +180,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let component = Component::from_file(&engine, "plugin.wasm")?;
     let mut linker = Linker::<State>::new(&engine);
     ServiceDataPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
-    let input = include_str!("../../component/sources.json");
+
     let allow = "User-agent: *\nAllow: /\n";
     let mut fuel_used = 0;
     let mut measurements = Vec::new();
     let mut snapshots = Vec::new();
     let manifest: Value = serde_json::from_str(include_str!("../../plugin.json"))?;
+    let endpoints = manifest["contributions"]["service_data"].as_array().unwrap();
+    let input = &endpoints[0]["component_adapter"]["config"].to_string();
+    let frontier_input = &endpoints[1]["component_adapter"]["config"].to_string();
     assert_eq!(manifest["contributions"]["service_data"][0]["timeout_millis"], TIMEOUT.as_millis() as u64);
     for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "best_after_24", "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "robots_denied_one", "body_cap"] {
         println!("bounded component scenario: {mode}");
@@ -174,6 +223,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if mode == "best_after_24" { assert_eq!(snapshot["sources"][0]["rows"][0]["model"], "last-best"); }
+        if mode == "public_sizes" {
+            assert!(snapshot["sources"].as_array().unwrap().iter().all(|source| source["status"] == "ok"));
+            let health = &snapshot["sources"][2];
+            assert_eq!(health["rows"].as_array().unwrap().len(), 22);
+            assert!(health["rows"].as_array().unwrap().iter().all(|row| row["sample5At"].is_string()));
+        }
         if mode == "fixture" {
             fuel_used = FUEL - store.get_fuel()?;
             std::fs::write("component-snapshot.json", normalized)?;
@@ -187,6 +242,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(row["status"], "error");
             assert_eq!(row["checkedAt"], "2026-09-07T08:00:00.000Z");
         }
+    }
+    let frontier_timeout = Duration::from_millis(endpoints[1]["timeout_millis"].as_u64().unwrap());
+    assert_eq!(frontier_timeout, Duration::from_secs(12));
+    for mode in ["fixture", "public_sizes", "frontier_content", "frontier_date", "frontier_interval", "timeout"] {
+        let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
+        store.set_epoch_deadline(frontier_timeout.as_millis().div_ceil(EPOCH_TICK.as_millis()) as u64);
+        store.data_mut().deadline = if mode == "timeout" { Instant::now() } else { Instant::now() + frontier_timeout };
+        let guest = bindings.memeloop_token_center_service_data_v1();
+        let wrong = guest.call_collect(&mut store, "health-three-source-v1", frontier_input)?.unwrap_err();
+        assert_eq!(wrong, "invalid_collector");
+        assert_eq!(store.data().calls, 0);
+        let collected = guest.call_collect(&mut store, "frontierphysics-v1", frontier_input)?;
+        if mode == "timeout" || mode.starts_with("frontier_") {
+            assert_eq!(collected.unwrap_err(), "all_sources_failed");
+            continue;
+        }
+        let collected = collected.expect("independent FrontierPhysics response");
+        let collect_fuel = FUEL - store.get_fuel()?;
+        assert!(guest.call_normalize(&mut store, "health-snapshot-v1", input, &collected)?.is_err());
+        let normalized = guest.call_normalize(&mut store, "health-snapshot-v1", frontier_input, &collected)?.unwrap();
+        let snapshot: Value = serde_json::from_str(&normalized)?;
+        assert_eq!(snapshot["sources"].as_array().unwrap().len(), 1);
+        let physics = &snapshot["sources"][0];
+        assert_eq!(physics["sourceUpdatedAt"], "2026-09-07T00:00:00.000Z");
+        let rows = physics["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 33);
+        for (name, pass) in [("Synthetic model 32", 0.323), ("Synthetic model 01", 0.006), ("Synthetic model 00", 0.0)] {
+            let row = rows.iter().find(|r| r["model"] == name).unwrap();
+            assert_eq!(row["passRate"].as_f64().unwrap(), pass);
+            assert_eq!(row["scheduledRuns"], 168);
+        }
+        let full_fuel = FUEL - store.get_fuel()?;
+        println!("scenario frontier_{mode}: collect {collect_fuel}, full {full_fuel}/{FUEL}");
+        measurements.push(json!({"scenario":format!("frontier_{mode}"),"collect_fuel":collect_fuel,"full_fuel":full_fuel}));
+        snapshots.push(snapshot);
+        if mode == "fixture" { std::fs::write("component-frontier-snapshot.json", normalized)?; }
     }
     let host_errors: Vec<Value> = serde_json::from_str(include_str!("../../test/fixtures/host-http-errors.json"))?;
     for failure in host_errors {
@@ -255,7 +346,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write("component-bounds.json", serde_json::to_vec_pretty(&json!({
         "fuel":FUEL,"fixture_fuel_used":fuel_used,"measurements":measurements,"requires_service_data_fuel":100000000,"memory_bytes":MEMORY,"timeout_millis":TIMEOUT.as_millis(),
         "epoch_tick_millis":10,"body_limit":BODY_LIMIT,"shared_collect_normalize_budget":true,
-        "robots_html_over_text_limit":true,"html_robots_content_length":916003,"html_robots_gets":0,"head_405_501_fallback":true,"public_response_sizes":[94758,275580],"robots_text_over_limit_rejected":true,"robots_404_410":true,
+        "robots_html_over_text_limit":true,"html_robots_content_length":916003,"html_robots_gets":0,"head_405_501_fallback":true,"public_response_sizes":[94758,441710,471098],"robots_text_over_limit_rejected":true,"robots_404_410":true,
         "mixed_offset_ordering":true,"robots_denied_data_requests":0,"http_envelope_negatives":true
     }))?)?;
     println!("actual bounded Wasmtime component: fixture fuel {fuel_used}/{FUEL}, mixed offsets, robots zero data requests, envelope failures");

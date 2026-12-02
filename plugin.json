@@ -1,6 +1,6 @@
 {
   "id": "mtc-health-intelligence",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "wit_version": "0.2.0",
   "wasm": "plugin.wasm",
   "capabilities": [
@@ -9,7 +9,8 @@
       "allowed_origins": [
         "https://codexradar.com",
         "https://deepswe.datacurve.ai",
-        "https://cdk.aixhan.com"
+        "https://cdk.aixhan.com",
+        "https://www.benchflow.ai"
       ]
     }
   ],
@@ -115,7 +116,7 @@
                 },
                 "rows": {
                   "type": "array",
-                  "maxItems": 24,
+                  "maxItems": 64,
                   "items": {
                     "type": "object",
                     "required": [
@@ -231,6 +232,177 @@
                 "dataPath": "/api/public/check-cx/dashboard",
                 "maxObservationAgeSeconds": 1200,
                 "normalizer": "aixhan_v1"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "frontierphysics",
+        "required_scope": "metrics:read",
+        "response_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "$id": "https://memeloop.dev/plugins/mtc-health-intelligence/v1/snapshot.schema.json",
+          "title": "Health and intelligence snapshot",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schemaVersion",
+            "generatedAt",
+            "sources"
+          ],
+          "properties": {
+            "schemaVersion": {
+              "const": 1
+            },
+            "generatedAt": {
+              "type": "string"
+            },
+            "sources": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            }
+          },
+          "$defs": {
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "label",
+                "pageUrl",
+                "endpoint",
+                "status",
+                "fetchedAt",
+                "sourceUpdatedAt",
+                "attempts",
+                "error",
+                "rows",
+                "maxObservationAgeSeconds"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "pageUrl": {
+                  "type": "string",
+                  "pattern": "^https://[^\\s/@?#\\\\]+(?:/[^\\s?#\\\\]*)?$",
+                  "format": "uri"
+                },
+                "endpoint": {
+                  "type": "string",
+                  "pattern": "^https://[^\\s/@?#\\\\]+(?:/[^\\s?#\\\\]*)?$",
+                  "format": "uri"
+                },
+                "status": {
+                  "enum": [
+                    "ok",
+                    "stale",
+                    "error"
+                  ]
+                },
+                "fetchedAt": {
+                  "type": "string"
+                },
+                "sourceUpdatedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "attempts": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 12
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 256
+                },
+                "rows": {
+                  "type": "array",
+                  "maxItems": 64,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "key"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 180
+                      }
+                    },
+                    "additionalProperties": {
+                      "maxLength": 256,
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "maxProperties": 32
+                  }
+                },
+                "maxObservationAgeSeconds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "fallback": {
+          "schemaVersion": 1,
+          "generatedAt": "1970-01-01T00:00:00.000Z",
+          "sources": [
+            {
+              "id": "frontierphysics",
+              "label": "前沿物理题评测",
+              "pageUrl": "https://www.benchflow.ai/frontierphysics",
+              "endpoint": "https://www.benchflow.ai/frontierphysics",
+              "status": "error",
+              "fetchedAt": "1970-01-01T00:00:00.000Z",
+              "sourceUpdatedAt": null,
+              "attempts": 0,
+              "error": "service unavailable",
+              "rows": [],
+              "maxObservationAgeSeconds": 2592000
+            }
+          ]
+        },
+        "cache_ttl_seconds": 300,
+        "timeout_millis": 12000,
+        "max_body_bytes": 1048576,
+        "component_adapter": {
+          "api_version": "component-v1",
+          "collector": "frontierphysics-v1",
+          "normalizer": "health-snapshot-v1",
+          "config": {
+            "sources": [
+              {
+                "source": "frontierphysics",
+                "label": "前沿物理题评测",
+                "pageUrl": "https://www.benchflow.ai/frontierphysics",
+                "endpoint": "https://www.benchflow.ai/frontierphysics",
+                "robotsUrl": "https://www.benchflow.ai/robots.txt",
+                "dataPath": "/frontierphysics",
+                "maxObservationAgeSeconds": 2592000,
+                "normalizer": "frontierphysics_v1"
               }
             ]
           }

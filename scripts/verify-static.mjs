@@ -12,7 +12,7 @@ const reviewedSchema = json('schemas-health-intelligence.json');
 const installerTrust = json('release/installer-trust.json');
 
 assert.equal(manifest.id, 'mtc-health-intelligence');
-assert.equal(manifest.version, '1.3.2');
+assert.equal(manifest.version, '1.4.0');
 assert.equal(json('package.json').version, manifest.version);
 assert.equal(json('package-lock.json').version, manifest.version);
 assert.equal(json('package-lock.json').packages[''].version, manifest.version);
@@ -20,19 +20,19 @@ assert.equal(manifest.wit_version, '0.2.0');
 assert.equal(manifest.wasm, 'plugin.wasm');
 assert.deepEqual(manifest.capabilities, [{
   kind: 'http',
-  allowed_origins: ['https://codexradar.com', 'https://deepswe.datacurve.ai', 'https://cdk.aixhan.com'],
+  allowed_origins: ['https://codexradar.com', 'https://deepswe.datacurve.ai', 'https://cdk.aixhan.com', 'https://www.benchflow.ai'],
 }]);
 assert.equal(manifest.contributions.traffic_policy, false);
 assert.equal(manifest.contributions.request_rewrite, false);
 assert.equal(manifest.contributions.configuration, null);
 assert.deepEqual(manifest.contributions.providers, []);
-assert.equal(manifest.contributions.service_data.length, 1);
+assert.equal(manifest.contributions.service_data.length, 2);
 assert.equal(manifest.contributions.operator_ui.length, 1);
 
 const endpoint = manifest.contributions.service_data[0];
 assert.equal(endpoint.id, 'health-intelligence');
 assert.equal(endpoint.url, undefined);
-assert.deepEqual(endpoint.component_adapter, { api_version: 'component-v1', collector: 'health-three-source-v1', normalizer: 'health-snapshot-v1', config: json('component/sources.json') });
+assert.deepEqual(endpoint.component_adapter, { api_version: 'component-v1', collector: 'health-three-source-v1', normalizer: 'health-snapshot-v1', config: { sources: json('component/sources.json').sources.slice(0, 3) } });
 assert.equal(endpoint.required_scope, 'metrics:read');
 assert.deepEqual(endpoint.response_schema, reviewedSchema);
 assert.equal(endpoint.cache_ttl_seconds, 300);
@@ -41,6 +41,18 @@ assert.equal(endpoint.max_body_bytes, 1_048_576);
 assert.equal(endpoint.fallback.schemaVersion, 1);
 assert.deepEqual(endpoint.fallback.sources.map((source) => source.id), ['codexradar', 'deepswe', 'aixhan']);
 assert(endpoint.fallback.sources.every((source) => source.status === 'error' && source.rows.length === 0));
+
+const frontier = manifest.contributions.service_data[1];
+assert.equal(frontier.id, 'frontierphysics');
+assert.equal(frontier.url, undefined);
+assert.deepEqual(frontier.component_adapter, { api_version: 'component-v1', collector: 'frontierphysics-v1', normalizer: 'health-snapshot-v1', config: { sources: json('component/sources.json').sources.slice(3) } });
+assert.equal(frontier.required_scope, endpoint.required_scope);
+assert.deepEqual(frontier.response_schema, reviewedSchema);
+assert.equal(frontier.timeout_millis, 12000);
+assert.equal(frontier.max_body_bytes, endpoint.max_body_bytes);
+assert.equal(frontier.cache_ttl_seconds, endpoint.cache_ttl_seconds);
+assert.deepEqual(frontier.fallback.sources.map(source => source.id), ['frontierphysics']);
+assert(frontier.fallback.sources.every(source => source.status === 'error' && source.rows.length === 0));
 
 const tab = manifest.contributions.operator_ui[0];
 assert.deepEqual(tab, {

@@ -12,8 +12,8 @@ describe('bounded public source collection', () => {
     const service = new SnapshotService({ fetch: setup.fetch, now: fixedNow, sleep: noWait, policy });
     const snapshot = await service.read();
     expect(snapshot.schemaVersion).toBe(1);
-    expect(snapshot.sources.map((source) => source.status)).toEqual(['ok', 'ok', 'ok']);
-    expect(setup.calls).toHaveLength(6);
+    expect(snapshot.sources.map((source) => source.status)).toEqual(['ok', 'ok', 'ok', 'ok']);
+    expect(setup.calls).toHaveLength(8);
     expect(JSON.stringify(snapshot)).not.toContain('comprehensive_points');
     expect(JSON.stringify(snapshot)).not.toContain('providerTimelines');
     expect(JSON.stringify(snapshot)).not.toContain('access_token');
@@ -81,13 +81,16 @@ describe('bounded public source collection', () => {
           headers: { 'content-type': 'application/json' },
         });
       }
+      if (malformed && url.endsWith('/frontierphysics')) {
+        return new Response('<html>board unavailable</html>', { headers: { 'content-type': 'text/html' } });
+      }
       return setup.fetch(input, init);
     };
     const service = new SnapshotService({ fetch, now: fixedNow, sleep: noWait, policy });
     const previous = await service.read();
     malformed = true;
     const snapshot = await service.read(true);
-    expect(snapshot.sources.map((source) => source.status)).toEqual(['stale', 'stale', 'stale']);
+    expect(snapshot.sources.map((source) => source.status)).toEqual(['stale', 'stale', 'stale', 'stale']);
     expect(snapshot.sources.map((source) => source.rows)).toEqual(previous.sources.map((source) => source.rows));
     expect(snapshot.sources.every((source) => source.error?.includes('unsupported data shape'))).toBe(true);
   });
@@ -118,12 +121,12 @@ describe('bounded public source collection', () => {
     const service = new SnapshotService({ fetch, now: fixedNow, sleep: noWait, policy: { ...policy, retries: 2 } });
     const snapshot = await service.read();
     expect(snapshot.sources.every((source) => source.status === 'error')).toBe(true);
-    // Each of three robots requests is retried twice; data is never reached.
-    expect(attempts).toBe(9);
+    // Each of four robots requests is retried twice; data is never reached.
+    expect(attempts).toBe(12);
   });
 
   it('enforces a response body cap before normalization', async () => {
-    const fetch = async () => new Response('x'.repeat(2_048), { status: 200, headers: { 'content-type': 'application/json' } });
+    const fetch = async (url: string | URL) => new Response('x'.repeat(2_048), { status: 200, headers: { 'content-type': String(url).endsWith('/frontierphysics') ? 'text/html' : 'application/json' } });
     const service = new SnapshotService({ fetch, now: fixedNow, sleep: noWait, policy: { ...policy, bodyCapBytes: 1_024 } });
     const snapshot = await service.read();
     expect(snapshot.sources.every((source) => source.status === 'error')).toBe(true);

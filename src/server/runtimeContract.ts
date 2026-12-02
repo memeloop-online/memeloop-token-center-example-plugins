@@ -1,3 +1,4 @@
+import { FRONTIER_PAGE, FRONTIER_ROBOTS, normalizeFrontierPhysics } from './frontierPhysics.js';
 import { SnapshotService, type FetchLike } from './fetcher.js';
 import { createSourceRegistry, type SourceSpec } from './sources.js';
 import { normalizeCodexRadar, normalizeDeepSwe, normalizeAixHan } from './normalizers.js';
@@ -6,6 +7,7 @@ const NORMALIZERS = Object.freeze({
   codexradar_v1: normalizeCodexRadar,
   deepswe_v1: normalizeDeepSwe,
   aixhan_v1: normalizeAixHan,
+  frontierphysics_v1: normalizeFrontierPhysics,
 });
 
 export interface RuntimeSource {
@@ -41,6 +43,13 @@ export function runtimeSources(config: RuntimeConfiguration, authority: RuntimeA
       throw new Error('health runtime source is outside the declared contract');
     }
     const { normalizer, ...definition } = source;
+    if (normalizer === 'frontierphysics_v1') {
+      if (source.source !== 'frontierphysics' || source.endpoint !== FRONTIER_PAGE
+        || source.pageUrl !== FRONTIER_PAGE || source.robotsUrl !== FRONTIER_ROBOTS) {
+        throw new Error('FrontierPhysics requires its exact public page');
+      }
+      return { ...definition, format: 'html', normalize: NORMALIZERS[normalizer] };
+    }
     return { ...definition, normalize: NORMALIZERS[normalizer] };
   });
   return [...createSourceRegistry(sources).values()];
