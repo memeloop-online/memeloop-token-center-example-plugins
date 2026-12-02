@@ -93,7 +93,8 @@ try {
       const detailResponse = await page.request.get(new URL(`/internal/v1/requests/${id}`, baseURL).toString(), { headers });
       assert.equal(detailResponse.status(), 200);
       const detail = await detailResponse.json();
-      assert.equal(detail.key_id, runtime.requireSeed().clientKeyId);
+      writeFileSync(`${evidence}/request-${id}.json`, JSON.stringify({requestId:id, credentialIdentity:detail.credential_identity, usage:detail.usage, sessionContext:detail.session_context}));
+      assert.equal(detail.credential_identity?.key_id, runtime.requireSeed().clientKeyId);
       assert.ok(detail.input_tokens > 0 && detail.output_tokens > 0);
       assert.ok(detail.session_context?.session_id, 'real request must link a session');
       const session = await page.request.get(new URL(`/internal/v1/sessions/${detail.session_context.session_id}`, baseURL).toString(), { headers });
