@@ -38,6 +38,8 @@ jobs:
       - run: npm ci --prefix core/web --no-audit
       - run: npm run build --prefix core/web
       - run: cd core/web && npx playwright install --with-deps chromium
+      - name: Isolate nested core checkout from the plugin Cargo workspace
+        run: python3 -c "from pathlib import Path; p=Path('Cargo.toml'); p.write_text(p.read_text() + '\nexclude = [\"core\"]\n')"
       - run: cargo build --locked --manifest-path core/Cargo.toml --features experimental-plugin-revisions --bin memeloop-token-center
       - name: Install test-only host fixture overlay
         run: node scripts/playground-core/prepare.mjs
