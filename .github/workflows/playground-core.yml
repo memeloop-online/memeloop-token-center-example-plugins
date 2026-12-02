@@ -47,6 +47,7 @@ jobs:
         working-directory: core/web
         run: node --import tsx e2e/playground-production-core.mts
         env:
+          MTC_E2E_SERVICE_TOKEN: playground-ci-synthetic-bootstrap-not-a-real-token
           MTC_E2E_BINARY: ${{ github.workspace }}/core/target/debug/memeloop-token-center
       - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
         if: always()

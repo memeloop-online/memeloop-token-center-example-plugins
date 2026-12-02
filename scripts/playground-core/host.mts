@@ -76,7 +76,7 @@ try {
     assert.equal(await dispatchCount(), count + 2);
     writeFileSync(`${evidence}/cancellation-${action}.json`, JSON.stringify({firstFrame: true, cancelledWithoutRedispatch: true, recoveryCompleted: true}));
   }
-  const globalHeaders = { Authorization: `Bearer ${runtime.requireSeed().globalServiceCredential}` };
+  const globalHeaders = { Authorization: `Bearer ${process.env.MTC_E2E_SERVICE_TOKEN}` };
   const createReader = async (tenant: string, scopes: string[]) => {
     const response = await page.request.post(new URL('/internal/v1/service-tokens', baseURL).toString(), { headers: globalHeaders, data: { name: 'Isolated archive reader fixture', tenant_external_id: tenant, scopes } });
     assert.equal(response.status(), 200);
