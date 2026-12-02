@@ -7,9 +7,12 @@ try {
   await runtime.start();
   const page = await runtime.requireBrowser().newPage();
   await page.addInitScript(() => localStorage.setItem('mtc-locale', 'en'));
+  page.on('pageerror', error => console.error('Browser exception:', error.message));
+  page.on('response', response => { if (response.status() >= 400) console.error('HTTP failure:', response.status(), new URL(response.url()).pathname); });
   await page.goto(new URL('/operator?view=system-settings', baseURL).toString());
-  const form = page.locator('form').filter({ has: page.locator('input[type="password"]') });
-  await form.locator('input[type="password"]').fill(runtime.requireSeed().serviceCredential);
+  writeFileSync(`${evidence}/document.json`, JSON.stringify({ title: await page.title(), scripts: await page.locator('script[src]').evaluateAll(items => items.map(item => item.getAttribute('src'))) }));
+  const form = page.locator('form.operator-credential[aria-busy="false"]');
+  await form.locator('input[name="credential"]').fill(runtime.requireSeed().serviceCredential);
   const discovery = page.waitForResponse(r => new URL(r.url()).pathname === '/internal/v1/tenants');
   await form.locator('button[type="submit"]').click();
   assert.equal((await discovery).status(), 200);
