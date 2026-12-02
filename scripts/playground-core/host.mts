@@ -43,11 +43,12 @@ try {
   assert.ok(requestIds.every(Boolean));
   const dispatchCount = async () => (await (await fetch('http://127.0.0.1:41740/__e2e/playground-count')).json()).count;
   const before = await dispatchCount();
-  const denied = await page.request.post(new URL('/internal/v1/inference/responses', baseURL).toString(), {
+  const denied = await page.request.post(new URL('/internal/v1/inference/responses?tenant_external_id=default', baseURL).toString(), {
     headers: { Authorization: `Bearer ${runtime.requireSeed().serviceCredential}` },
-    data: { ...imageBody, tenant_external_id: 'default' },
+    data: imageBody,
   });
-  assert.ok([403,404].includes(denied.status()), 'foreign tenant inference must be denied');
+  writeFileSync(`${evidence}/tenant-denial.json`, JSON.stringify({status: denied.status()}));
+  assert.ok([403,404].includes(denied.status()), `foreign tenant inference must be denied: HTTP ${denied.status()}`);
   assert.equal(await dispatchCount(), before);
   for (const action of ['stop', 'unmount']) {
     const count = await dispatchCount();
