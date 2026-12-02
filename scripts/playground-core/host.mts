@@ -79,7 +79,7 @@ try {
   const globalHeaders = { Authorization: `Bearer ${process.env.MTC_E2E_SERVICE_TOKEN}` };
   const createReader = async (tenant: string, scopes: string[]) => {
     const response = await page.request.post(new URL('/internal/v1/service-tokens', baseURL).toString(), { headers: globalHeaders, data: { name: 'Isolated archive reader fixture', tenant_external_id: tenant, scopes } });
-    assert.equal(response.status(), 200);
+    assert.equal(response.status(), 201);
     return (await response.json()).token;
   };
   const noScope = await createReader('browser-e2e-tenant', ['keys:read']);
