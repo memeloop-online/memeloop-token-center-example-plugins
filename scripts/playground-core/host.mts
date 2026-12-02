@@ -35,6 +35,7 @@ try {
   assert.equal(imageResponse.status(), 200);
   assert.equal(imageResponse.request().postDataJSON().key_id, runtime.requireSeed().clientKeyId);
   await page.getByRole('img', { name: /^Generated image/ }).waitFor();
+  const clientSse = await imageResponse.body();
   const textBody = (await textRequest).request().postDataJSON();
   const imageBody = imageResponse.request().postDataJSON();
   assert.equal(imageBody.conversation.id, textBody.conversation.id);
@@ -75,23 +76,50 @@ try {
     assert.equal(await dispatchCount(), count + 2);
     writeFileSync(`${evidence}/cancellation-${action}.json`, JSON.stringify({firstFrame: true, cancelledWithoutRedispatch: true, recoveryCompleted: true}));
   }
+  const globalHeaders = { Authorization: `Bearer ${runtime.requireSeed().globalServiceCredential}` };
+  const createReader = async (tenant: string, scopes: string[]) => {
+    const response = await page.request.post(new URL('/internal/v1/service-tokens', baseURL).toString(), { headers: globalHeaders, data: { name: 'Isolated archive reader fixture', tenant_external_id: tenant, scopes } });
+    assert.equal(response.status(), 200);
+    return (await response.json()).token;
+  };
+  const noScope = await createReader('browser-e2e-tenant', ['keys:read']);
+  const foreignReader = await createReader('default', ['requests:read']);
   for (const id of requestIds) {
+    const headers = { Authorization: `Bearer ${runtime.requireSeed().serviceCredential}` };
+    await eventually(async () => {
+      const detailResponse = await page.request.get(new URL(`/internal/v1/requests/${id}`, baseURL).toString(), { headers });
+      assert.equal(detailResponse.status(), 200);
+      const detail = await detailResponse.json();
+      assert.equal(detail.key_id, runtime.requireSeed().clientKeyId);
+      assert.ok(detail.input_tokens > 0 && detail.output_tokens > 0);
+      assert.ok(detail.session_context?.session_id, 'real request must link a session');
+      const session = await page.request.get(new URL(`/internal/v1/sessions/${detail.session_context.session_id}`, baseURL).toString(), { headers });
+      assert.equal(session.status(), 200);
+      assert.ok(!(await session.text()).includes('iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'));
+    }, 30000, `real session and usage unavailable for ${id}`);
     for (const side of ['request', 'response']) {
-      let archiveText = '';
+      const path = `/internal/v1/requests/${id}/archive/${side}`;
+      let raw: Buffer = Buffer.alloc(0);
       await eventually(async () => {
-        const archive = await page.request.get(new URL(`/internal/v1/requests/${id}/archive/${side}`, baseURL).toString(), { headers: { Authorization: `Bearer ${runtime.requireSeed().serviceCredential}` } });
-        assert.equal(archive.status(), 200, `archive ${side} must become available`);
-        archiveText = await archive.text();
-      }, 30000, `core archive unavailable for ${id}/${side}`);
-      const imageMarkerPresent = archiveText.includes('iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB');
-      writeFileSync(`${evidence}/archive-${id}-${side}.json`, JSON.stringify({ requestId: id, side, status: 200, imageMarkerPresent }));
-      assert.equal(imageMarkerPresent, false, `generated image bytes must not enter core archive: ${id}/${side}`);
+        const archive = await page.request.get(new URL(path, baseURL).toString(), { headers });
+        assert.equal(archive.status(), 200);
+        raw = await archive.body();
+      }, 30000, `core raw archive unavailable for ${id}/${side}`);
+      if (side === 'request') assert.ok(JSON.parse(raw.toString()).model);
+      if (id === requestIds[1] && side === 'response') assert.deepEqual(raw, clientSse, 'authorized raw SSE must equal client wire bytes');
+      for (const credential of [noScope, foreignReader]) {
+        const deniedArchive = await page.request.get(new URL(path, baseURL).toString(), { headers: { Authorization: `Bearer ${credential}` } });
+        assert.ok([403,404].includes(deniedArchive.status()), `archive access must be denied: ${deniedArchive.status()}`);
+      }
+      const deniedSelf = await page.request.get(new URL(`/self/v1/requests/${id}/archive/${side}`, baseURL).toString(), { headers: { Authorization: `Bearer ${runtime.requireSeed().otherClientCredential}` } });
+      assert.ok([403,404].includes(deniedSelf.status()));
+      writeFileSync(`${evidence}/archive-${id}-${side}.json`, JSON.stringify({ requestId: id, side, authorizedRaw: true, negativeAccessChecks: true }));
     }
   }
   writeFileSync(`${evidence}/host.json`, JSON.stringify({
     coreRevision: '4800fb800f41fb11339373cc943dfcd09274af1b',
     realCore: true, realOperator: true, actualPluginMounted: true,
-    textInference: true, imageInference: true, selectedBillingKey: true, crossTenantZeroDispatch: true, parentChildTurns: true, requestArchivesRedacted: true, stopAndUnmountRecovery: true,
+    textInference: true, imageInference: true, selectedBillingKey: true, crossTenantZeroDispatch: true, parentChildTurns: true, authorizedRawExact: true, archiveAccessIsolated: true, sessionAndUsageVerified: true, stopAndUnmountRecovery: true,
   }, null, 2));
 } finally {
   await runtime.stop();
