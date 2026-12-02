@@ -76,7 +76,7 @@ jobs:
             "$GITHUB_WORKSPACE/mtc-core" "$GITHUB_WORKSPACE/mtc-installer-contract"
       - name: Validate populated staging manifest and publication gates
         run: |
-          node --test scripts/prepare-health-release.test.mjs
+          node --test scripts/prepare-health-release-contract.mjs
           cargo run --locked --release -p health-host-harness --bin health-contract-verify -- \
             "$GITHUB_WORKSPACE/mtc-core" "$GITHUB_WORKSPACE/mtc-installer-contract" component-release-manifest.json
       - name: Prepare Chromium for the fixed-host acceptance

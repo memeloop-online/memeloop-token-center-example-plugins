@@ -9,6 +9,13 @@ const base = '/internal/v1/plugins/mtc-health-intelligence/data/';
 const manifest = JSON.parse(readFileSync('component-release-manifest.json'));
 const request = (path, options = {}) => fetch(origin + path, { ...options, headers: { ...headers, ...options.headers } });
 
+const active = await request('/internal/v1/plugin-runtime/publish', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'published-fallback-ci' },
+  body: JSON.stringify({ inventory_id: tenant, expected_revision: 0 }),
+});
+assert.equal(active.status, 200);
+assert.ok((await active.json()).revision > 0);
+
 const response = await request('/internal/v1/tenant-management', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ external_id: tenant }),
 });
