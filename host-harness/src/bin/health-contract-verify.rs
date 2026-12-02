@@ -7,7 +7,10 @@ fn validator(schema: &Value) -> Result<jsonschema::Validator, Box<dyn Error>> {
         .with_pattern_options(jsonschema::PatternOptions::regex()).build(schema)?)
 }
 fn main() -> Result<(), Box<dyn Error>> {
-    let manifest: Value = serde_json::from_slice(&fs::read("plugin.json")?)?;
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let bytes = fs::read(args.get(2).map_or("plugin.json", String::as_str))?;
+    assert!(bytes.len() <= 1_048_576);
+    let manifest: Value = serde_json::from_slice(&bytes)?;
     let endpoint = &manifest["contributions"]["service_data"][0];
     let response = validator(&endpoint["response_schema"])?;
     assert!(response.is_valid(&endpoint["fallback"]));
@@ -22,7 +25,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (i, scenario) in scenarios.iter().enumerate() {
         assert!(response.is_valid(scenario), "component scenario {i} must satisfy public schema");
     }
-    for root in std::env::args().skip(1) {
+    for root in args.iter().take(2) {
         let schema: Value = serde_json::from_slice(&fs::read(Path::new(&root).join("schemas/plugin-manifest.schema.json"))?)?;
         let contract = validator(&schema)?;
         assert!(contract.is_valid(&manifest), "exact manifest must satisfy official schema: {root}");

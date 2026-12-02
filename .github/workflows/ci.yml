@@ -74,6 +74,11 @@ jobs:
             "$GITHUB_WORKSPACE/mtc-installer-contract"
           cargo run --locked --release -p health-host-harness --bin health-contract-verify -- \
             "$GITHUB_WORKSPACE/mtc-core" "$GITHUB_WORKSPACE/mtc-installer-contract"
+      - name: Validate populated staging manifest and publication gates
+        run: |
+          node --test scripts/prepare-health-release.test.mjs
+          cargo run --locked --release -p health-host-harness --bin health-contract-verify -- \
+            "$GITHUB_WORKSPACE/mtc-core" "$GITHUB_WORKSPACE/mtc-installer-contract" component-release-manifest.json
       - name: Create review package
         run: npm pack --ignore-scripts --pack-destination dist
       - name: Upload review package
@@ -86,6 +91,7 @@ jobs:
             plugin.json
             component-build.json
             component-bounds.json
+            component-release-manifest.json
             Cargo.lock
           if-no-files-found: error
           retention-days: 14

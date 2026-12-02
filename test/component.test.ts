@@ -85,6 +85,21 @@ describe('signed operator UI module', () => {
     expect(result.sources.map((source: { id: string }) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan']);
     expect(result.sources.every((source: { status: string; rows: unknown[] }) => source.status === 'error' && source.rows.length === 0)).toBe(true);
   });
+  it('preserves source dates in a published fallback without claiming live freshness', async () => {
+    const module = await import(url);
+    const data = structuredClone(manifest.contributions.service_data[1].fallback);
+    data.generatedAt = '2026-11-24T00:00:00Z';
+    Object.assign(data.sources[0], { status: 'stale', rows: [{ key: 'model', passRate: 0.1 }],
+      fetchedAt: '2026-11-24T00:00:00Z', sourceUpdatedAt: '2026-11-23T00:00:00Z' });
+    const now = Date.parse('2026-12-02T00:00:00Z');
+    const result = module.runtimeSnapshot({ data, provenance: {
+      plugin_id: 'mtc-health-intelligence', endpoint_id: 'frontierphysics', source: 'fallback',
+      fetched_at: 0, freshness: 'unavailable',
+    } }, now, 'frontierphysics');
+    expect(result.publishedSnapshot).toBe(true);
+    expect(result.sources[0]).toEqual(data.sources[0]);
+  });
+
   it('validates the two endpoint envelopes independently', async () => {
     const module = await import(url);
     const fallback = manifest.contributions.service_data[1].fallback;

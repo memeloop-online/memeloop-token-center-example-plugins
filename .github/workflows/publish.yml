@@ -137,7 +137,10 @@ jobs:
       - name: Assemble the signed component package
         run: |
           mkdir -p "$RUNNER_TEMP/plugin-package"
-          cp plugin.json plugin.wasm schemas-health-intelligence.json README.md LICENSE "$RUNNER_TEMP/plugin-package/"
+          node scripts/prepare-health-release.mjs plugin.json site/api/health-intelligence.json "$RUNNER_TEMP/plugin-package/plugin.json"
+          cargo run --locked --release -p health-host-harness --bin health-contract-verify -- \
+            "$GITHUB_WORKSPACE/mtc-core" "$GITHUB_WORKSPACE/mtc-installer-contract" "$RUNNER_TEMP/plugin-package/plugin.json"
+          cp plugin.wasm schemas-health-intelligence.json README.md LICENSE "$RUNNER_TEMP/plugin-package/"
           cp -R ui "$RUNNER_TEMP/plugin-package/"
           printf '{"format_version":1}\n' > "$RUNNER_TEMP/plugin-package/config.json"
       - name: Publish exact MTC OCI media types
