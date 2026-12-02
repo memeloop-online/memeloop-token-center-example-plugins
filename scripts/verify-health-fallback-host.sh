@@ -9,7 +9,7 @@ mkdir -p "$plugin"
 cp component-release-manifest.json "$plugin/plugin.json"
 cp plugin.wasm "$plugin/"
 cp -R ui "$plugin/"
-printf '{"published-snapshot-ci":{"root":"/work/plugins","grants":{}}}\n' > "$scratch/inventory.json"
+"$CARGO_TARGET_DIR/debug/examples/health-fallback-inventory" "$plugin" > "$scratch/inventory.json"
 chmod 777 "$scratch"
 export MTC_SERVICE_TOKEN=$(openssl rand -hex 32)
 export MTC_KEY_PEPPER=$(openssl rand -hex 32)
