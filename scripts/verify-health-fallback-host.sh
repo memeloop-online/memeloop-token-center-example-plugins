@@ -3,14 +3,21 @@ set -euo pipefail
 image='ghcr.io/memeloop-online/memeloop-token-center@sha256:539f8d4fc024e0aaddbad5cfbd18e269b60987ccbaef0389dffadaaa497cc341'
 scratch=$(mktemp -d)
 name=health-fallback-ci
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+cleanup() {
+  local status=$?
+  trap - EXIT
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  sudo rm -rf -- "$scratch" || status=1
+  exit "$status"
+}
+trap cleanup EXIT
 plugin="$scratch/plugins/mtc-health-intelligence"
 mkdir -p "$plugin"
 cp component-release-manifest.json "$plugin/plugin.json"
 cp plugin.wasm "$plugin/"
 cp -R ui "$plugin/"
 "$CARGO_TARGET_DIR/debug/examples/health-fallback-inventory" "$plugin" > "$scratch/inventory.json"
-chmod 777 "$scratch"
+sudo chown 10001:10001 "$scratch"
 export MTC_SERVICE_TOKEN=$(openssl rand -hex 32)
 export MTC_KEY_PEPPER=$(openssl rand -hex 32)
 docker run -d --name "$name" -p 127.0.0.1:18080:8080 \

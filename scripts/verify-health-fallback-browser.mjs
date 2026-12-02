@@ -14,7 +14,8 @@ const active = await request('/internal/v1/plugin-runtime/publish', {
   body: JSON.stringify({ inventory_id: tenant, expected_revision: 0 }),
 });
 assert.equal(active.status, 200);
-assert.ok((await active.json()).revision > 0);
+const { revision } = await active.json();
+assert.ok(revision > 0);
 
 const response = await request('/internal/v1/tenant-management', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ external_id: tenant }),
@@ -68,3 +69,5 @@ try {
 } finally {
   await browser.close();
 }
+
+console.log(`Worker disabled: revision ${revision} served both manifest fallbacks; Chromium passed at 1280 px and 320 px.`);
