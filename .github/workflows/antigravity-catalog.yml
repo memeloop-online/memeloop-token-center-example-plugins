@@ -1,0 +1,30 @@
+name: Antigravity catalog declaration
+on:
+  pull_request:
+    paths:
+      - plugin-sources/google-antigravity/**
+      - scripts/antigravity-catalog-contract.mjs
+      - .github/workflows/antigravity-catalog.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify staged package and reject missing or tampered catalog
+        run: |
+          mkdir -p "$RUNNER_TEMP/catalog-package"
+          cp plugin-sources/google-antigravity/{plugin.json,image-wire.json,catalog-wire.json,README.md,THIRD_PARTY_NOTICES.md} "$RUNNER_TEMP/catalog-package/"
+          export MTC_CATALOG_PACKAGE="$RUNNER_TEMP/catalog-package"
+          node scripts/antigravity-catalog-contract.mjs
+          mv "$MTC_CATALOG_PACKAGE/catalog-wire.json" "$RUNNER_TEMP/catalog-original.json"
+          if node scripts/antigravity-catalog-contract.mjs; then exit 1; fi
+          cp "$RUNNER_TEMP/catalog-original.json" "$MTC_CATALOG_PACKAGE/catalog-wire.json"
+          printf ' ' >> "$MTC_CATALOG_PACKAGE/catalog-wire.json"
+          if node scripts/antigravity-catalog-contract.mjs; then exit 1; fi
+          cp "$RUNNER_TEMP/catalog-original.json" "$MTC_CATALOG_PACKAGE/catalog-wire.json"
+          node scripts/antigravity-catalog-contract.mjs
