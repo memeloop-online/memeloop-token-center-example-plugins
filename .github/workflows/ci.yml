@@ -90,9 +90,10 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/mtc-health-acceptance-target
         run: |
-          mkdir -p mtc-acceptance-host/examples
-          cp scripts/health-fallback-inventory.rs mtc-acceptance-host/examples/
-          cargo build --locked --manifest-path mtc-acceptance-host/Cargo.toml --features experimental-plugin-revisions --example health-fallback-inventory
+          mv mtc-acceptance-host "$RUNNER_TEMP/mtc-acceptance-host"
+          mkdir -p "$RUNNER_TEMP/mtc-acceptance-host/examples"
+          cp scripts/health-fallback-inventory.rs "$RUNNER_TEMP/mtc-acceptance-host/examples/"
+          cargo build --locked --manifest-path "$RUNNER_TEMP/mtc-acceptance-host/Cargo.toml" --features experimental-plugin-revisions --example health-fallback-inventory
       - name: Prepare Chromium for the fixed-host acceptance
         run: |
           npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
