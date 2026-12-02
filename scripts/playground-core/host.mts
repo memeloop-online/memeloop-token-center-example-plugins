@@ -73,6 +73,7 @@ try {
     assert.equal((await recovery).status(), 200);
     await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
     assert.equal(await dispatchCount(), count + 2);
+    writeFileSync(`${evidence}/cancellation-${action}.json`, JSON.stringify({firstFrame: true, cancelledWithoutRedispatch: true, recoveryCompleted: true}));
   }
   for (const id of requestIds) {
     for (const side of ['request', 'response']) {

@@ -9,7 +9,7 @@
       const result = { id: 'resp_playground_fixture', object: 'response', status: 'completed', model: body.model, output: [{ id: 'image_playground_fixture', type: 'image_generation_call', status: 'completed', result: png }], usage: { input_tokens: 10, output_tokens: 20, total_tokens: 30 } };
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       response.write('data: '+JSON.stringify({type:'response.created',response:{id:result.id,status:'in_progress'}})+'\n\n');
-      if (JSON.stringify(body.input).includes('PLAYGROUND_HOLD')) return;
+      if (JSON.stringify(body.input?.filter(item => item.role === 'user').at(-1)).includes('PLAYGROUND_HOLD')) return;
       response.end('data: '+JSON.stringify({type:'response.completed',response:result})+'\n\n');
       return;
     }
