@@ -77,11 +77,15 @@ try {
   }
   for (const id of requestIds) {
     for (const side of ['request', 'response']) {
+      let archiveText = '';
       await eventually(async () => {
         const archive = await page.request.get(new URL(`/internal/v1/requests/${id}/archive/${side}`, baseURL).toString(), { headers: { Authorization: `Bearer ${runtime.requireSeed().serviceCredential}` } });
         assert.equal(archive.status(), 200, `archive ${side} must become available`);
-        assert.ok(!(await archive.text()).includes('iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'), 'generated image bytes must not enter core archive');
+        archiveText = await archive.text();
       }, 30000, `core archive unavailable for ${id}/${side}`);
+      const imageMarkerPresent = archiveText.includes('iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB');
+      writeFileSync(`${evidence}/archive-${id}-${side}.json`, JSON.stringify({ requestId: id, side, status: 200, imageMarkerPresent }));
+      assert.equal(imageMarkerPresent, false, `generated image bytes must not enter core archive: ${id}/${side}`);
     }
   }
   writeFileSync(`${evidence}/host.json`, JSON.stringify({
