@@ -29,6 +29,16 @@
       "dataPath": "/api/public/check-cx/dashboard",
       "maxObservationAgeSeconds": 1200,
       "normalizer": "aixhan_v1"
+    },
+    {
+      "source": "frontierphysics",
+      "label": "前沿物理题评测",
+      "pageUrl": "https://www.benchflow.ai/frontierphysics",
+      "endpoint": "https://www.benchflow.ai/frontierphysics",
+      "robotsUrl": "https://www.benchflow.ai/robots.txt",
+      "dataPath": "/frontierphysics",
+      "maxObservationAgeSeconds": 2592000,
+      "normalizer": "frontierphysics_v1"
     }
   ]
 }

@@ -14,7 +14,7 @@ const extra: SourceSpec = {
 };
 
 describe('source extensions and snapshot freshness', () => {
-  it('collects and decodes a fourth source through the same pipeline', async () => {
+  it('collects and decodes a configured source through the same pipeline', async () => {
     const fixtures = fixtureFetch();
     const service = new SnapshotService({
       sources: [...SOURCE_REGISTRY.values(), extra], now: fixedNow,
@@ -23,8 +23,8 @@ describe('source extensions and snapshot freshness', () => {
         : fixtures.fetch(url, init),
     });
     const result = decodeSnapshot(await service.read(), fixedNow().getTime());
-    expect(result.sources.map((source) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan', extra.source]);
-    expect(result.sources[3]?.rows[0]).toMatchObject({ model: 'Model A', score: 82 });
+    expect(result.sources.map((source) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan', 'frontierphysics', extra.source]);
+    expect(result.sources.find(source => source.id === extra.source)?.rows[0]).toMatchObject({ model: 'Model A', score: 82 });
   });
 
   it('rejects ambiguous source IDs and cross-origin endpoints', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { MAX_SOURCES, MAX_ROWS, MAX_CLOCK_SKEW_MS } from '../src/shared/limits.js';
+import { MAX_SOURCES, FRONTIER_ROWS, MAX_CLOCK_SKEW_MS } from '../src/shared/limits.js';
 
 const url = new URL('../ui/health-intelligence.mjs', import.meta.url).href;
 const schema = JSON.parse(readFileSync(new URL('../schemas-health-intelligence.json', import.meta.url), 'utf8'));
@@ -85,6 +85,16 @@ describe('signed operator UI module', () => {
     expect(result.sources.map((source: { id: string }) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan']);
     expect(result.sources.every((source: { status: string; rows: unknown[] }) => source.status === 'error' && source.rows.length === 0)).toBe(true);
   });
+  it('validates the two endpoint envelopes independently', async () => {
+    const module = await import(url);
+    const fallback = manifest.contributions.service_data[1].fallback;
+    const provenance = { plugin_id: 'mtc-health-intelligence', endpoint_id: 'frontierphysics', freshness: 'unavailable' };
+    const envelope = { data: fallback, provenance };
+    expect(module.runtimeSnapshot(envelope, Date.now(), 'frontierphysics').sources.map((source: { id: string }) => source.id))
+      .toEqual(['frontierphysics']);
+    expect(() => module.runtimeSnapshot(envelope)).toThrow();
+  });
+
   it('activates using host React and Fluent and exposes the manifest component', async () => {
     const module = await import(url);
     const componentPackage = module.activateOperatorUi({
@@ -122,7 +132,7 @@ describe('signed operator UI module', () => {
         useEffect: () => {},
         useMemo: (factory: () => unknown) => factory(),
         useState: (initial: unknown) => {
-          const value = stateIndex++ === 0 ? snapshot
+          const value = stateIndex++ === 0 ? { "health-intelligence": { snapshot } }
             : initial === true ? false : typeof initial === 'function' ? initial() : initial;
           return [value, () => {}];
         },
@@ -151,20 +161,60 @@ describe('signed operator UI module', () => {
 
   it('charts source values in their own units and leaves missing observations as gaps', async () => {
     const module = await import(url);
-    const option = module.comparisonOption({ rows: [{ model: '<img>', effort: 'high', passRate: 0.741 }, { model: 'missing', passRate: null }] }, 'passRate', 'Pass rate', true);
+    const option = module.comparisonOption({ rows: [{ model: '<img>', effort: 'high', passRate: 0.741 }, { model: 'missing', passRate: null }] }, 'passRate', 'Pass rate', { compact: true });
     expect(option.series[0].data).toEqual([74.1]);
     expect(option.tooltip.renderMode).toBe('richText');
     expect(option.xAxis.splitNumber).toBe(2);
     expect(option.xAxis.axisLabel.hideOverlap).toBe(true);
     const cost = module.comparisonOption({ rows: [{ model: 'm', averageCostUsd: 4.429117203539823 }] }, 'averageCostUsd', 'USD');
     expect(cost.series[0].data[0]).toBe(4.429117203539823);
-    expect(cost.series[0].label.formatter({ value: 4.429117203539823 })).toBe('4.43');
+    expect(cost.series[0].label.formatter({ value: 4.429117203539823 })).toBe('4.4291');
+    const negative = module.comparisonOption({ rows: [{ model: 'm', visualIq: -6.5 }] }, 'visualIq', 'Visual IQ');
+    expect(negative.series[0].data).toEqual([-6.5]);
+    expect(negative.xAxis).toMatchObject({ min: -6.5, max: 0 });
     const latency = module.comparisonOption({ rows: [] }, 'latencyMs', 'ms');
     expect(latency.xAxis.axisLabel.formatter(2000)).toBe('2k');
     const history = module.historyOption({ sample0At: '2026-11-04T20:29:00Z', sample0LatencyMs: null,
       sample1At: '2026-11-04T20:24:00Z', sample1LatencyMs: 1234 }, 'Response start');
     expect(history.series[0].data).toEqual([[Date.parse('2026-11-04T20:24:00Z'), 1234], [Date.parse('2026-11-04T20:29:00Z'), null]]);
     expect(history.series[0].connectNulls).toBe(false);
+  });
+
+  it('ranks the selected metric before showing the first twelve configurations', async () => {
+    const module = await import(url);
+    const rows = Array.from({ length: 33 }, (_, index) => ({ key: String(index), passRate: index / 100 }));
+    const source = { id: 'frontierphysics', rows };
+    const option = module.comparisonOption(source, 'passRate', 'Audited pass rate');
+    expect(module.rankedRows(source, 'passRate')).toHaveLength(33);
+    expect(option.series[0].data).toHaveLength(12);
+    expect(option.series[0].data[0]).toBe(32);
+    expect(option.xAxis.min).toBe(0);
+    expect(option.xAxis.max).toBe(100);
+    expect(module.comparisonOption(source, 'unsupportedMetric', 'Unknown')).toBeNull();
+  });
+
+  it('wraps complete source labels and formats tooltip values without changing chart data', async () => {
+    const module = await import(url);
+    const row = { model: 'a-model-with-a-long-complete-name', effort: 'xhigh',
+      harness: 'mini-swe-agent', config: 'long-configuration-without-spaces', passRate: 0.7411504424778761 };
+    const chart = module.comparisonOption({ rows: [row] }, 'passRate', 'Pass rate', { compact: true });
+    const tooltip = chart.tooltip.formatter([{ dataIndex: 0, value: chart.series[0].data[0] }]);
+    expect(tooltip.replaceAll('\n', '')).toContain(row.model);
+    expect(tooltip.replaceAll('\n', '')).toContain(row.config);
+    expect(tooltip).toContain('74.12%');
+    expect(tooltip.split('\n').every((line: string) => Array.from(line).length <= 18)).toBe(true);
+    expect(module.metricTooltip('ms').formatter({ seriesName: 'Latency', value: 0 })).toContain('0 ms');
+    expect(module.metricTooltip('USD').formatter({ value: 0.0007 })).toContain('0.0007 USD');
+    const history = module.metricTooltip('ms', (item: { seriesName: string }) => item.seriesName, true).formatter([
+      { seriesName: 'first', value: [0, 1234.6] }, { seriesName: 'missing', value: [0, null] },
+    ]);
+    expect(history).toContain('1,235 ms');
+    expect(history).toContain('missing');
+    expect(history).toContain('—');
+    expect(history.replaceAll('\n', '')).toContain('1970-01-01T00:00:00.000Z');
+    const literal = module.metricTooltip('IQ').formatter({ seriesName: '{style|text}', value: 100 });
+    expect(literal).not.toMatch(/\{([a-zA-Z0-9_]+)\|([^}]*)\}/g);
+    expect(literal.replaceAll('\u200b', '')).toContain('{style|text}');
   });
 
   it('accepts source HTTPS links and rejects executable or credential-bearing URLs', async () => {
@@ -188,7 +238,7 @@ describe('signed operator UI module', () => {
     const module = await import(url);
     expect(module.MAX_SOURCES).toBe(MAX_SOURCES);
     expect(schema.properties.sources.maxItems).toBe(MAX_SOURCES);
-    expect(module.MAX_ROWS).toBe(MAX_ROWS);
+    expect(module.MAX_ROWS).toBe(FRONTIER_ROWS);
     expect(module.MAX_CLOCK_SKEW_MS).toBe(MAX_CLOCK_SKEW_MS);
     expect(module.snapshotSources({ sources: Array(MAX_SOURCES).fill({}) })).toHaveLength(MAX_SOURCES);
     expect(() => module.snapshotSources({ sources: Array(MAX_SOURCES + 1).fill({}) })).toThrow();

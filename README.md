@@ -16,7 +16,7 @@ Guest crates are standalone Cargo workspaces. Build and validate them in CI. Hos
 
 A signed MemeLoop Token Center plugin that brings public model health and benchmark feeds into the Operator's Monitoring section.
 
-The included sources are [Codex Radar](https://codexradar.com/), [DeepSWE](https://deepswe.datacurve.ai/), and [CDK Model Health](https://cdk.aixhan.com/model-health). Each source shows its observation time, collection time, status, and normalized results.
+The included sources are [Codex Radar](https://codexradar.com/), [DeepSWE](https://deepswe.datacurve.ai/), [CDK Model Health](https://cdk.aixhan.com/model-health), and [FrontierPhysics](https://www.benchflow.ai/frontierphysics). Each source shows its observation time, collection time, status, and normalized results.
 
 ## Install
 
@@ -28,7 +28,7 @@ Requires MTC's signed `component_v1` runtime. The exact tested host and installe
 
 [Public snapshot](https://memeloop-online.github.io/memeloop-token-center-example-plugins/api/health-intelligence.json) · [JSON Schema](schemas-health-intelligence.json)
 
-The installed component collects the three approved public JSON feeds through the MTC worker and host HTTP capability. Pages also publishes a reference snapshot every ten minutes. Each snapshot contains an open `sources` list. Source entries have `id`, `label`, `pageUrl`, `endpoint`, `fetchedAt`, `sourceUpdatedAt`, `maxObservationAgeSeconds`, `status`, and flat scalar `rows`.
+The installed component collects the approved public sources through the MTC worker and host HTTP capability. Pages also publishes a reference snapshot every ten minutes. Each snapshot contains an open `sources` list. Source entries have `id`, `label`, `pageUrl`, `endpoint`, `fetchedAt`, `sourceUpdatedAt`, `maxObservationAgeSeconds`, `status`, and flat scalar `rows`.
 
 The view calculates freshness from absolute timestamps every thirty seconds. Fetches older than twenty minutes appear as stale; each source also defines its observation lifetime. Collection failures retain the last successful records with a stale status.
 
@@ -36,7 +36,7 @@ The view calculates freshness from absolute timestamps every thirty seconds. Fet
 
 For the Node reference, add one definition to [src/server/sources.ts](src/server/sources.ts): a stable ID, label, HTTPS page/data/robots URLs, observation lifetime, and normalizer. `createSourceRegistry` validates unique IDs and matching origins. Custom deployments can pass a source list to `SnapshotService`.
 
-The installed component accepts only the exact signed three-source configuration in `component/sources.json`. Adding a runtime source requires updating its approved configuration, Rust normalizer, manifest capability and fixtures, then building and signing a new release.
+The installed component accepts only the exact signed source configuration in `component/sources.json`. Adding a runtime source requires updating its approved configuration, Rust normalizer, manifest capability and fixtures, then building and signing a new release.
 
 The schema and UI accept new source IDs and flat scalar row fields. Existing benchmark fields have localized labels and number formats; additional fields display their declared names. Supply focused payload fixtures alongside a new normalizer.
 
@@ -78,3 +78,5 @@ packages `ghcr.io/memeloop-online/memeloop-token-center-example-model-guard` and
 plugin IDs remain `mtc-model-guard` and `mtc-preferred-account`. The older OCI
 packages remain owned by their original repository; this publication workflow
 does not require write authority over those packages.
+
+Claude Code provider and wire guest source: [`plugin-sources/claude-code-wire`](plugin-sources/claude-code-wire/CONSOLIDATION.md). Release migration is pending; existing releases remain authoritative.

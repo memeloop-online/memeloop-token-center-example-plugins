@@ -23,9 +23,9 @@ const packages = Object.freeze({
     files: ['plugin.json', 'plugin.wasm', 'README.md', 'LICENSE', 'ui/quota-management.mjs'],
   },
   'google-antigravity': {
-    id: 'google-antigravity', directory: 'plugins/google-antigravity',
+    id: 'google-antigravity', directory: 'plugin-sources/google-antigravity',
     source: 'ghcr.io/memeloop-online/mtc-google-antigravity',
-    files: ['plugin.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'],
+    files: ['plugin.json', 'image-wire.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'],
   },
   'policy-rewrite': {
     id: 'example-policy-rewrite', directory: 'examples/plugins/policy-rewrite',
@@ -215,6 +215,12 @@ function assemble() {
     }
     writeFileSync(join(directory, 'config.json'), '{"format_version":1}\n');
     validateManifest(item, json(join(directory, 'plugin.json')));
+    if (name === 'google-antigravity') {
+      const asset = join(directory, 'image-wire.json');
+      const provider = json(join(directory, 'plugin.json')).contributions.providers[0];
+      assert.deepEqual(Object.keys(json(asset)), [item.id]);
+      assert.equal(provider.config_schema.$defs['image-wire-asset'].const, hash(readFileSync(asset)));
+    }
     if (item.files.includes('plugin.wasm')) {
       assert.equal(readFileSync(join(directory, 'plugin.wasm')).subarray(0, 8).toString('hex'), '0061736d0d000100');
     }

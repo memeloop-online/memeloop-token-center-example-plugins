@@ -4,6 +4,7 @@ export const EXACT_ALLOWED_ORIGINS: ReadonlySet<string> = new Set([
   'https://codexradar.com',
   'https://deepswe.datacurve.ai',
   'https://cdk.aixhan.com',
+  'https://www.benchflow.ai',
 ]);
 
 export class PublicBoundaryError extends Error {
