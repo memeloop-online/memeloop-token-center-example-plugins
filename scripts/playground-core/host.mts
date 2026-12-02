@@ -87,9 +87,16 @@ try {
   };
   const noScope = await createReader('browser-e2e-tenant', ['keys:read']);
   const foreignReader = await createReader('default', ['requests:read']);
+  const failures: string[] = [];
+  const outcomes: Array<Record<string, unknown>> = [];
+  const verify = async (label: string, run: () => Promise<void>) => {
+    try { await run(); outcomes.push({label, outcome:'passed'}); }
+    catch (error) { const message = String(error); failures.push(`${label}: ${message}`); outcomes.push({label, outcome:'failed', message}); }
+    writeFileSync(`${evidence}/outcomes.json`, JSON.stringify(outcomes, null, 2));
+  };
   for (const id of requestIds) {
     const headers = { Authorization: `Bearer ${runtime.requireSeed().serviceCredential}` };
-    await eventually(async () => {
+    await verify(`session-and-usage-${id}`, async () => { await eventually(async () => {
       const detailResponse = await page.request.get(new URL(`/internal/v1/requests/${id}`, baseURL).toString(), { headers });
       assert.equal(detailResponse.status(), 200);
       const detail = await detailResponse.json();
@@ -97,12 +104,13 @@ try {
       assert.equal(detail.credential_identity?.key_id, runtime.requireSeed().clientKeyId);
       assert.ok(detail.input_tokens > 0 && detail.output_tokens > 0);
       assert.ok(detail.session_context?.session_id, 'real request must link a session');
-      const session = await page.request.get(new URL(`/internal/v1/sessions/${detail.session_context.session_id}`, baseURL).toString(), { headers });
+      const session = await page.request.get(new URL(`/internal/v1/sessions/${detail.session_context.session_id}?key_id=${runtime.requireSeed().clientKeyId}&tenant_external_id=browser-e2e-tenant`, baseURL).toString(), { headers });
       assert.equal(session.status(), 200);
       assert.ok(!(await session.text()).includes('iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'));
-    }, 30000, `real session and usage unavailable for ${id}`);
+    }, 30000, `real session and usage unavailable for ${id}`); });
     for (const side of ['request', 'response']) {
       const path = `/internal/v1/requests/${id}/archive/${side}`;
+      await verify(`raw-${id}-${side}`, async () => {
       let raw: Buffer = Buffer.alloc(0);
       await eventually(async () => {
         const archive = await page.request.get(new URL(path, baseURL).toString(), { headers });
@@ -111,15 +119,23 @@ try {
       }, 30000, `core raw archive unavailable for ${id}/${side}`);
       if (side === 'request') assert.ok(JSON.parse(raw.toString()).model);
       if (id === requestIds[1] && side === 'response') assert.deepEqual(raw, clientSse, 'authorized raw SSE must equal client wire bytes');
+      });
       for (const credential of [noScope, foreignReader]) {
+        await verify(`access-${id}-${side}-${credential === noScope ? 'no-scope' : 'foreign'}`, async () => {
         const deniedArchive = await page.request.get(new URL(path, baseURL).toString(), { headers: { Authorization: `Bearer ${credential}` } });
+        outcomes.push({path, role: credential === noScope ? 'missing-requests-read' : 'foreign-tenant', status:deniedArchive.status()});
         assert.ok([403,404].includes(deniedArchive.status()), `archive access must be denied: ${deniedArchive.status()}`);
+        });
       }
+      await verify(`self-access-${id}-${side}`, async () => {
       const deniedSelf = await page.request.get(new URL(`/self/v1/requests/${id}/archive/${side}`, baseURL).toString(), { headers: { Authorization: `Bearer ${runtime.requireSeed().otherClientCredential}` } });
+      outcomes.push({path:`/self/v1/requests/${id}/archive/${side}`, role:'other-billing-key', status:deniedSelf.status()});
       assert.ok([403,404].includes(deniedSelf.status()));
       writeFileSync(`${evidence}/archive-${id}-${side}.json`, JSON.stringify({ requestId: id, side, authorizedRaw: true, negativeAccessChecks: true }));
+      });
     }
   }
+  assert.deepEqual(failures, [], 'all independent required contracts must pass');
   writeFileSync(`${evidence}/host.json`, JSON.stringify({
     coreRevision: '4800fb800f41fb11339373cc943dfcd09274af1b',
     realCore: true, realOperator: true, actualPluginMounted: true,
