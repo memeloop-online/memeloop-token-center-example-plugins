@@ -1,0 +1,10 @@
+import { readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+const server = 'core/web/e2e/server.mjs';
+let source = readFileSync(server, 'utf8');
+const anchor = 'const configurablePlugin = join(pluginRoot, \'browser-configuration\');';
+if (!source.includes(anchor)) throw new Error('Pinned host fixture changed');
+source = source.replace(anchor, `cpSync(${JSON.stringify(resolve('dist/playground/mtc-text-playground'))}, join(pluginRoot, 'mtc-text-playground'), { recursive: true });\n${anchor}`);
+source = "import { cpSync } from 'node:fs';\n" + source;
+writeFileSync(server, source);
+copyFileSync('scripts/playground-core/host.mts', 'core/web/e2e/playground-production-core.mts');
