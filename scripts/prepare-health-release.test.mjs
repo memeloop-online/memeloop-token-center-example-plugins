@@ -27,6 +27,12 @@ test('blocks publication when the FrontierPhysics leaderboard is empty', () => {
   assert.throws(() => releaseManifest(template, missing, observed), /No usable published records for frontierphysics/);
 });
 
+test('rejects a nonempty leaderboard without valid models and metrics', () => {
+  const invalid = structuredClone(raw);
+  invalid.sources[3].rows = [{ key: 'missing-model-and-metric' }];
+  assert.throws(() => releaseManifest(template, invalid, observed));
+});
+
 test('blocks an oversized endpoint or signed manifest', () => {
   const limited = structuredClone(template);
   limited.contributions.service_data[1].max_body_bytes = 512;

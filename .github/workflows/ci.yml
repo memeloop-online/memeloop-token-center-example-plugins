@@ -79,6 +79,17 @@ jobs:
           node --test scripts/prepare-health-release.test.mjs
           cargo run --locked --release -p health-host-harness --bin health-contract-verify -- \
             "$GITHUB_WORKSPACE/mtc-core" "$GITHUB_WORKSPACE/mtc-installer-contract" component-release-manifest.json
+      - name: Prepare Chromium for the fixed-host acceptance
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Verify published fallback with the fixed host and worker disabled
+        run: bash scripts/verify-health-fallback-host.sh
+      - name: Upload browser evidence
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
+        with:
+          name: health-published-fallback-browser-${{ github.sha }}
+          path: health-published-snapshot.png
       - name: Create review package
         run: npm pack --ignore-scripts --pack-destination dist
       - name: Upload review package
