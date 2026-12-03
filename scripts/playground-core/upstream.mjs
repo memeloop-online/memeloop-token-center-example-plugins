@@ -11,6 +11,7 @@
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       response.write('data: '+JSON.stringify({type:'response.created',response:{id:result.id,status:'in_progress'}})+'\n\n');
       if (JSON.stringify(body.input?.filter(item => item.role === 'user').at(-1)).includes('PLAYGROUND_HOLD')) return;
-      response.end('data: '+JSON.stringify({type:'response.completed',response:result})+'\n\n');
+      response.write('data: '+JSON.stringify({type:'response.output_item.done',output_index:0,item:result.output[0]})+'\n\n');
+      response.end('data: '+JSON.stringify({type:'response.completed',response:{...result,output:[]}})+'\n\n');
       return;
     }

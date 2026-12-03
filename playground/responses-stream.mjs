@@ -3,6 +3,14 @@
 export const MAX_IMAGE_BASE64 = Math.ceil(16 * 1024 * 1024 / 3) * 4;
 export const MAX_GENERATED_IMAGES = 4;
 const MAX_EVENT_CHARS = MAX_IMAGE_BASE64 * MAX_GENERATED_IMAGES + 120000;
+export function generatedImageMime(item) {
+  const encoded = item.result;
+  if (item.status != null && item.status !== 'completed' || typeof encoded !== 'string' || !encoded.length || encoded.length > MAX_IMAGE_BASE64 || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error('Invalid completed image result');
+  const prefix = atob(encoded.slice(0, 24));
+  const mimeType = prefix.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png' : prefix.startsWith('\xff\xd8\xff') ? 'image/jpeg' : null;
+  if (!mimeType) throw new Error('Unsupported generated image format');
+  return mimeType;
+}
 const aborted = () => new DOMException('Agent run cancelled', 'AbortError');
 
 export async function readResponsesStream({ body }, signal) {
@@ -17,6 +25,9 @@ export async function readResponsesStream({ body }, signal) {
   let responseId;
   let retainedSize = 0;
   const items = new Map();
+  const identities = new Map();
+  const conflictedIds = new Set();
+  const conflictedIndexes = new Set();
   const cancel = () => { void reader.cancel(signal?.reason).catch(() => {}); };
   signal?.addEventListener('abort', cancel, { once: true });
   function dispatch() {
@@ -41,6 +52,18 @@ export async function readResponsesStream({ body }, signal) {
       if (!item || typeof item !== 'object' || !Number.isSafeInteger(event.output_index) || event.output_index < 0) throw new Error('Invalid completed Responses item');
       // Delta/partial images never enter this map. A complete item is held until
       // response.completed establishes the final status and usage of the turn.
+      if (items.size + identities.size + conflictedIds.size + conflictedIndexes.size >= 256) throw new Error('Responses output metadata exceeds its budget');
+      const previous = items.get(event.output_index)?.item;
+      if (previous && (previous.id !== item.id || previous.type !== item.type || previous.status !== item.status || previous.result !== item.result)) {
+        conflictedIndexes.add(event.output_index);
+        if (typeof previous.id === 'string') { conflictedIds.add(previous.id); identities.delete(previous.id); }
+        if (typeof item.id === 'string') conflictedIds.add(item.id);
+      }
+      if (typeof item.id === 'string') {
+        const known = identities.get(item.id);
+        if (known && (known.type !== item.type || known.status !== item.status || known.result !== item.result)) conflictedIds.add(item.id);
+        else if (!known) identities.set(item.id, item);
+      }
       const size = JSON.stringify(item).length;
       retainedSize += size - (items.get(event.output_index)?.size ?? 0);
       if (retainedSize > MAX_EVENT_CHARS) throw new Error('Responses output exceeds the image result budget');
@@ -48,14 +71,26 @@ export async function readResponsesStream({ body }, signal) {
     } else if (event.type === 'response.completed') {
       const response = event.response;
       if (completed || response?.status !== 'completed' || !Array.isArray(response.output)) throw new Error('Invalid completed Responses response');
-      const output = response.output.map((item, index) => {
+      let output = response.output.map((item, index) => {
         const done = items.get(index)?.item;
         // Some providers send image bytes only on the complete output item. Only
         // the same terminal image identity may supply a missing final result.
-        if (item?.type === 'image_generation_call' && item.result == null && done?.type === item.type && done.status === 'completed'
+        if (!conflictedIndexes.has(index) && !conflictedIds.has(item?.id) && item?.type === 'image_generation_call' && item.result == null && done?.type === item.type && done.status === 'completed'
           && typeof item.id === 'string' && item.id === done.id) return { ...item, result: done.result };
         return item;
       });
+      if (response.output.length === 0) {
+        output = [];
+        const seenIds = new Set();
+        const seenResults = new Set();
+        for (const [index, { item }] of [...items].sort(([a], [b]) => a - b)) {
+          if (conflictedIndexes.has(index) || conflictedIds.has(item.id) || item.type !== 'image_generation_call' || item.status !== 'completed' || typeof item.id !== 'string' || !item.id.trim()) continue;
+          try { generatedImageMime(item); } catch { continue; }
+          if (seenIds.has(item.id) || seenResults.has(item.result)) continue;
+          if (output.length >= MAX_GENERATED_IMAGES) throw new Error('Too many generated images');
+          seenIds.add(item.id); seenResults.add(item.result); output.push(item);
+        }
+      }
       completed = { ...response, output };
       items.clear(); retainedSize = 0;
     }

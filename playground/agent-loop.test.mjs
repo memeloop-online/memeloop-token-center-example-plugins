@@ -501,3 +501,36 @@ test('SSE accepts bare CR and a CRLF split between reads', async () => {
   const body = new ReadableStream({ pull(c) { if (values.length) c.enqueue(new TextEncoder().encode(values.shift())); else c.close(); } });
   assert.equal((await readResponsesStream({ body })).status, 'completed');
 });
+
+test('empty completed output recovers valid images in index order, deduplicated without losing usage', async () => {
+  const first = { id: 'first', type: 'image_generation_call', status: 'completed', result: png };
+  const jpeg = '/9j/AAAA';
+  const second = { ...first, id: 'second', result: jpeg };
+  const done = (item, output_index) => encodeEvent({ type: 'response.output_item.done', output_index, item });
+  const terminal = encodeEvent({ type: 'response.completed', response: { status: 'completed', output: [], usage: { output_tokens: 7 } } });
+  const result = await readResponsesStream(streamOf(done(second, 4)+done(first, 0)+done(first, 1)+done({ ...first, id: 'duplicate-bytes' }, 2)+terminal));
+  assert.deepEqual(result.output.map(item => item.id), ['first', 'second']);
+  assert.deepEqual(result.usage, { output_tokens: 7 });
+});
+
+test('empty terminal recovery suppresses contradictory IDs and indexes and invalid/nonimage items', async () => {
+  const image = { id: 'one', type: 'image_generation_call', status: 'completed', result: png };
+  const done = (item, output_index = 0) => encodeEvent({ type: 'response.output_item.done', output_index, item });
+  const final = encodeEvent({ type: 'response.completed', response: { status: 'completed', output: [] } });
+  for (const prefix of [
+    done(image)+done({ ...image, result: '/9j/AAAA' }, 1),
+    done(image)+done({ ...image, id: 'other' }),
+    done({ ...image, id: '' }), done({ ...image, status: 'in_progress' }),
+    done({ ...image, result: 'PHN2Zz4=' }), done({ ...image, result: 'bad' }),
+    done({ id: 'text', type: 'message', status: 'completed', content: [] }),
+  ]) assert.deepEqual((await readResponsesStream(streamOf(prefix+final))).output, []);
+  for (const type of ['response.failed', 'response.incomplete']) await assert.rejects(readResponsesStream(streamOf(done(image)+encodeEvent({ type }))));
+  await assert.rejects(readResponsesStream(streamOf(done(image))));
+  const authoritative = { id: 'authoritative', type: 'message', content: [] };
+  assert.deepEqual((await readResponsesStream(streamOf(done(image)+encodeEvent({ type: 'response.completed', response: { status: 'completed', output: [authoritative] } })))).output, [authoritative]);
+});
+
+test('done-item metadata stays bounded independently of payload size', async () => {
+  const events = Array.from({ length: 257 }, (_, index) => encodeEvent({ type: 'response.output_item.done', output_index: index, item: { id: `text-${index}`, type: 'message' } })).join('');
+  await assert.rejects(readResponsesStream(streamOf(events)), /metadata.*budget/);
+});

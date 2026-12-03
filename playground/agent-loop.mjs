@@ -1,5 +1,5 @@
 import memeloopAgentToolLoop from './memeloop-runtime/default.mjs';
-import { readResponsesStream, MAX_IMAGE_BASE64, MAX_GENERATED_IMAGES } from './responses-stream.mjs';
+import { readResponsesStream, MAX_IMAGE_BASE64, MAX_GENERATED_IMAGES, generatedImageMime } from './responses-stream.mjs';
 
 const TOOL_DEFINITIONS = [
   { type: 'function', function: { name: 'discover_api', description: 'Discover Token Center API documentation using the current signed-in operator and tenant.', parameters: { type: 'object', properties: { search: { type: 'string', description: 'Filter operation paths and summaries' }, path: { type: 'string', description: 'Exact documented path template to inspect' }, method: { type: 'string' }, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 30 } }, additionalProperties: false } } },
@@ -67,12 +67,7 @@ function anthropicMessage(response) {
 function responseRoot(response) { return response?.response ?? response?.data?.response ?? response?.data ?? response; }
 function displayImage(item) {
   const encoded = item.result;
-  if (item.status != null && item.status !== 'completed' || typeof encoded !== 'string' || !encoded.length || encoded.length > MAX_IMAGE_BASE64 || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error('Invalid completed image result');
-  // Check the actual bytes instead of trusting a provider's MIME label. Only
-  // inert raster data URLs enter the UI; upstream URLs and SVG never do.
-  const prefix = atob(encoded.slice(0, 24));
-  const mimeType = prefix.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png' : prefix.startsWith('\xff\xd8\xff') ? 'image/jpeg' : null;
-  if (!mimeType) throw new Error('Unsupported generated image format');
+  const mimeType = generatedImageMime(item);
   return { dataUrl: `data:${mimeType};base64,${encoded}`, mimeType };
 }
 function responsesMessage(response) {
