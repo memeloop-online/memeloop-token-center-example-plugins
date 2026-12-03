@@ -29,6 +29,8 @@ try {
   await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
   await page.getByRole('checkbox', { name: 'Generate images', exact: true }).check();
   await page.getByRole('textbox', { name: 'Type a message', exact: true }).fill('Generate a synthetic pixel');
+  const dispatchCount = async () => (await (await fetch('http://127.0.0.1:41740/__e2e/playground-count')).json()).count;
+  const beforeImage = await dispatchCount();
   const imageRequest = page.waitForResponse(r => new URL(r.url()).pathname === '/internal/v1/inference/responses');
   const imageWire = imageRequest.then(async response => ({ response, bytes: await response.body() }));
   void imageWire.catch(() => {});
@@ -37,14 +39,17 @@ try {
   assert.equal(imageResponse.status(), 200);
   assert.equal(imageResponse.request().postDataJSON().key_id, runtime.requireSeed().clientKeyId);
   const { bytes: clientSse } = await imageWire;
-  await page.getByRole('img', { name: /^Generated image/ }).waitFor();
+  const generatedImage = page.getByRole('img', { name: /^Generated image/ });
+  await generatedImage.waitFor();
+  assert.equal(await generatedImage.count(), 1);
+  assert.deepEqual(await generatedImage.evaluate(async image => { await (image as HTMLImageElement).decode(); return [(image as HTMLImageElement).naturalWidth, (image as HTMLImageElement).naturalHeight]; }), [1, 1]);
+  assert.equal(await dispatchCount(), beforeImage + 1, 'image turn dispatches exactly once');
   const textBody = (await textRequest).request().postDataJSON();
   const imageBody = imageResponse.request().postDataJSON();
   assert.equal(imageBody.conversation.id, textBody.conversation.id);
   assert.equal(imageBody.conversation.parent_turn_id, textBody.conversation.turn_id);
   const requestIds = [(await textRequest).headers()['x-mtc-request-id'], imageResponse.headers()['x-mtc-request-id']];
   assert.ok(requestIds.every(Boolean));
-  const dispatchCount = async () => (await (await fetch('http://127.0.0.1:41740/__e2e/playground-count')).json()).count;
   const before = await dispatchCount();
   const denied = await page.request.post(new URL('/internal/v1/inference/responses?tenant_external_id=default', baseURL).toString(), {
     headers: { Authorization: `Bearer ${runtime.requireSeed().serviceCredential}` },

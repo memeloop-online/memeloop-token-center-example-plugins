@@ -530,7 +530,24 @@ test('empty terminal recovery suppresses contradictory IDs and indexes and inval
   assert.deepEqual((await readResponsesStream(streamOf(done(image)+encodeEvent({ type: 'response.completed', response: { status: 'completed', output: [authoritative] } })))).output, [authoritative]);
 });
 
-test('done-item metadata stays bounded independently of payload size', async () => {
-  const events = Array.from({ length: 257 }, (_, index) => encodeEvent({ type: 'response.output_item.done', output_index: index, item: { id: `text-${index}`, type: 'message' } })).join('');
-  await assert.rejects(readResponsesStream(streamOf(events)), /metadata.*budget/);
+test('many ordinary done items preserve authoritative output without consuming recovery metadata', async () => {
+  const items = Array.from({ length: 300 }, (_, index) => ({ id: `text-${index}`, type: 'message', content: [] }));
+  const events = items.map((item, output_index) => encodeEvent({ type: 'response.output_item.done', output_index, item })).join('');
+  const final = encodeEvent({ type: 'response.completed', response: { status: 'completed', output: items } });
+  assert.deepEqual((await readResponsesStream(streamOf(events+final))).output, items);
+});
+
+test('long conflicting image ID history disables only optional recovery', async () => {
+  const events = Array.from({ length: 80 }, (_, index) => encodeEvent({ type: 'response.output_item.done', output_index: 0, item: { id: `${index}-${'x'.repeat(1024)}`, type: 'image_generation_call', status: 'completed', result: png } })).join('');
+  const finish = output => encodeEvent({ type: 'response.completed', response: { status: 'completed', output } });
+  assert.deepEqual((await readResponsesStream(streamOf(events+finish([])))).output, []);
+  const final = [{ id: 'authoritative', type: 'image_generation_call', status: 'completed', result: png }];
+  assert.deepEqual((await readResponsesStream(streamOf(events+finish(final)))).output, final);
+});
+
+test('exceeding optional recovered image count preserves terminal completion without images', async () => {
+  const events = Array.from({length: MAX_GENERATED_IMAGES + 1}, (_, index) => encodeEvent({type:'response.output_item.done', output_index:index, item:{id:`image-${index}`, type:'image_generation_call', status:'completed', result:png + 'AAAA'.repeat(index)}})).join('');
+  const result = await readResponsesStream(streamOf(events + encodeEvent({type:'response.completed', response:{status:'completed', output:[], usage:{output_tokens:9}}})));
+  assert.deepEqual(result.output, []);
+  assert.equal(result.usage.output_tokens, 9);
 });
