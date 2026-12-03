@@ -551,3 +551,11 @@ test('exceeding optional recovered image count preserves terminal completion wit
   assert.deepEqual(result.output, []);
   assert.equal(result.usage.output_tokens, 9);
 });
+
+test('shadowed recovery identities do not retain provider metadata or nonstring results', async () => {
+  const extra = 'x'.repeat(100000);
+  const events = Array.from({length: 40}, (_, index) => encodeEvent({type:'response.output_item.done', output_index:0, item:{id:`short-${index}`, type:'image_generation_call', status:'completed', result:index % 2 ? png : { benign: extra }, provider_metadata:extra}})).join('');
+  const output = [{id:'authoritative',type:'message',content:[]}];
+  const result = await readResponsesStream(streamOf(events + encodeEvent({type:'response.completed',response:{status:'completed',output}})));
+  assert.deepEqual(result.output, output);
+});
