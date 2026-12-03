@@ -32,7 +32,10 @@ jobs:
       - name: Verify orchestration, model selection, core inference and image handling
         run: npm run test:playground
       - name: Build self-contained installable review package
-        run: npm run build:playground
+        run: |
+          node scripts/build-playground.mjs --no-minify
+          npm run build:playground
+          node scripts/compare-playground-size.mjs
       - name: Preserve package, manifest and digest evidence
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4
         with:

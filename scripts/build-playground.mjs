@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const output = join(root, 'dist/playground');
+const minify = !process.argv.includes('--no-minify');
+const output = join(root, minify ? 'dist/playground' : 'dist/playground-unminified');
 const packageRoot = join(output, 'mtc-text-playground');
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' });
@@ -20,6 +21,7 @@ const modulePath = join(packageRoot, 'ui/playground.mjs');
 const hostModules = ['react', 'react/jsx-runtime', 'react-dom'];
 run('npm', ['exec', '--yes', '--package=esbuild@0.25.12', '--', 'esbuild',
   'playground/ui/playground.mjs', '--bundle', '--format=cjs', '--platform=browser',
+  ...(minify ? ['--minify'] : []),
   '--target=es2022', '--define:process.env.NODE_ENV="production"',
   ...hostModules.map(name => `--external:${name}`), `--outfile=${runtimePath}`,
   `--metafile=${join(output, 'bundle-metadata.json')}`, '--legal-comments=inline']);
@@ -103,7 +105,7 @@ for (const [key, entry] of [...bundledPackages.entries()].sort(([a], [b]) => a.l
 writeFileSync(join(packageRoot, 'THIRD_PARTY_NOTICES.md'), readFileSync(join(packageRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8') + licenseAppendix);
 const manifest = JSON.parse(readFileSync(join(packageRoot, 'plugin.json'), 'utf8'));
 assert.equal(manifest.id, 'mtc-text-playground');
-assert.equal(manifest.version, '1.1.2');
+assert.equal(manifest.version, '1.1.3');
 assert.equal(manifest.wasm, null);
 assert.deepEqual(manifest.contributions.operator_ui.map(item => item.component_id), ['workspace', 'open-model']);
 run(process.execPath, ['--check', join(packageRoot, 'ui/playground.mjs')]);
@@ -112,6 +114,7 @@ const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('h
 const evidence = {
   plugin_id: manifest.id, version: manifest.version,
   source_revision: process.env.GITHUB_SHA ?? null,
+  minified: minify,
   bundler: 'esbuild@0.25.12', module_sha256: `sha256:${sha256(join(packageRoot, 'ui/playground.mjs'))}`,
   module_bytes: statSync(modulePath).size,
   module_gzip_bytes: gzipSync(readFileSync(modulePath)).length,
