@@ -501,3 +501,61 @@ test('SSE accepts bare CR and a CRLF split between reads', async () => {
   const body = new ReadableStream({ pull(c) { if (values.length) c.enqueue(new TextEncoder().encode(values.shift())); else c.close(); } });
   assert.equal((await readResponsesStream({ body })).status, 'completed');
 });
+
+test('empty completed output recovers valid images in index order, deduplicated without losing usage', async () => {
+  const first = { id: 'first', type: 'image_generation_call', status: 'completed', result: png };
+  const jpeg = '/9j/AAAA';
+  const second = { ...first, id: 'second', result: jpeg };
+  const done = (item, output_index) => encodeEvent({ type: 'response.output_item.done', output_index, item });
+  const terminal = encodeEvent({ type: 'response.completed', response: { status: 'completed', output: [], usage: { output_tokens: 7 } } });
+  const result = await readResponsesStream(streamOf(done(second, 4)+done(first, 0)+done(first, 1)+done({ ...first, id: 'duplicate-bytes' }, 2)+terminal));
+  assert.deepEqual(result.output.map(item => item.id), ['first', 'second']);
+  assert.deepEqual(result.usage, { output_tokens: 7 });
+});
+
+test('empty terminal recovery suppresses contradictory IDs and indexes and invalid/nonimage items', async () => {
+  const image = { id: 'one', type: 'image_generation_call', status: 'completed', result: png };
+  const done = (item, output_index = 0) => encodeEvent({ type: 'response.output_item.done', output_index, item });
+  const final = encodeEvent({ type: 'response.completed', response: { status: 'completed', output: [] } });
+  for (const prefix of [
+    done(image)+done({ ...image, result: '/9j/AAAA' }, 1),
+    done(image)+done({ ...image, id: 'other' }),
+    done({ ...image, id: '' }), done({ ...image, status: 'in_progress' }),
+    done({ ...image, result: 'PHN2Zz4=' }), done({ ...image, result: 'bad' }),
+    done({ id: 'text', type: 'message', status: 'completed', content: [] }),
+  ]) assert.deepEqual((await readResponsesStream(streamOf(prefix+final))).output, []);
+  for (const type of ['response.failed', 'response.incomplete']) await assert.rejects(readResponsesStream(streamOf(done(image)+encodeEvent({ type }))));
+  await assert.rejects(readResponsesStream(streamOf(done(image))));
+  const authoritative = { id: 'authoritative', type: 'message', content: [] };
+  assert.deepEqual((await readResponsesStream(streamOf(done(image)+encodeEvent({ type: 'response.completed', response: { status: 'completed', output: [authoritative] } })))).output, [authoritative]);
+});
+
+test('many ordinary done items preserve authoritative output without consuming recovery metadata', async () => {
+  const items = Array.from({ length: 300 }, (_, index) => ({ id: `text-${index}`, type: 'message', content: [] }));
+  const events = items.map((item, output_index) => encodeEvent({ type: 'response.output_item.done', output_index, item })).join('');
+  const final = encodeEvent({ type: 'response.completed', response: { status: 'completed', output: items } });
+  assert.deepEqual((await readResponsesStream(streamOf(events+final))).output, items);
+});
+
+test('long conflicting image ID history disables only optional recovery', async () => {
+  const events = Array.from({ length: 80 }, (_, index) => encodeEvent({ type: 'response.output_item.done', output_index: 0, item: { id: `${index}-${'x'.repeat(1024)}`, type: 'image_generation_call', status: 'completed', result: png } })).join('');
+  const finish = output => encodeEvent({ type: 'response.completed', response: { status: 'completed', output } });
+  assert.deepEqual((await readResponsesStream(streamOf(events+finish([])))).output, []);
+  const final = [{ id: 'authoritative', type: 'image_generation_call', status: 'completed', result: png }];
+  assert.deepEqual((await readResponsesStream(streamOf(events+finish(final)))).output, final);
+});
+
+test('exceeding optional recovered image count preserves terminal completion without images', async () => {
+  const events = Array.from({length: MAX_GENERATED_IMAGES + 1}, (_, index) => encodeEvent({type:'response.output_item.done', output_index:index, item:{id:`image-${index}`, type:'image_generation_call', status:'completed', result:png.slice(0, -4) + 'AAAA'.repeat(index + 1)}})).join('');
+  const result = await readResponsesStream(streamOf(events + encodeEvent({type:'response.completed', response:{status:'completed', output:[], usage:{output_tokens:9}}})));
+  assert.deepEqual(result.output, []);
+  assert.equal(result.usage.output_tokens, 9);
+});
+
+test('shadowed recovery identities do not retain provider metadata or nonstring results', async () => {
+  const extra = 'x'.repeat(100000);
+  const events = Array.from({length: 40}, (_, index) => encodeEvent({type:'response.output_item.done', output_index:0, item:{id:`short-${index}`, type:'image_generation_call', status:index % 3 ? 'completed' : { malformed: extra }, result:index % 2 ? png : { benign: extra }, provider_metadata:extra}})).join('');
+  const output = [{id:'authoritative',type:'message',content:[]}];
+  const result = await readResponsesStream(streamOf(events + encodeEvent({type:'response.completed',response:{status:'completed',output}})));
+  assert.deepEqual(result.output, output);
+});
