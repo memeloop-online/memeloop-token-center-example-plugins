@@ -66,10 +66,10 @@ export async function readResponsesStream({ body }, signal) {
         }
         if (item.type === 'image_generation_call' && typeof item.id === 'string') {
           const known = identities.get(item.id);
-          if (known && (known.status !== item.status || known.result !== (typeof item.result === 'string' ? item.result : undefined))) {
+          if (known && (known.completed !== (item.status === 'completed') || known.result !== (typeof item.result === 'string' ? item.result : undefined))) {
             if (!conflictedIds.has(item.id)) { recoveryIdBytes += item.id.length * 2; conflictedIds.add(item.id); }
           } else if (!known) {
-            identities.set(item.id, { status: item.status, result: typeof item.result === 'string' ? item.result : undefined });
+            identities.set(item.id, { completed: item.status === 'completed', result: typeof item.result === 'string' ? item.result : undefined });
             recoveryIdBytes += item.id.length * 2;
             recoveryResultChars += typeof item.result === 'string' ? item.result.length : 0;
           }
