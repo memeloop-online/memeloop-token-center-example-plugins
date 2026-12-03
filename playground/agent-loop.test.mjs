@@ -546,7 +546,7 @@ test('long conflicting image ID history disables only optional recovery', async 
 });
 
 test('exceeding optional recovered image count preserves terminal completion without images', async () => {
-  const events = Array.from({length: MAX_GENERATED_IMAGES + 1}, (_, index) => encodeEvent({type:'response.output_item.done', output_index:index, item:{id:`image-${index}`, type:'image_generation_call', status:'completed', result:png + 'AAAA'.repeat(index)}})).join('');
+  const events = Array.from({length: MAX_GENERATED_IMAGES + 1}, (_, index) => encodeEvent({type:'response.output_item.done', output_index:index, item:{id:`image-${index}`, type:'image_generation_call', status:'completed', result:png.slice(0, -4) + 'AAAA'.repeat(index + 1)}})).join('');
   const result = await readResponsesStream(streamOf(events + encodeEvent({type:'response.completed', response:{status:'completed', output:[], usage:{output_tokens:9}}})));
   assert.deepEqual(result.output, []);
   assert.equal(result.usage.output_tokens, 9);
