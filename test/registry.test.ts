@@ -72,8 +72,9 @@ describe('source extensions and snapshot freshness', () => {
     const snapshot = await new SnapshotService({ now: fixedNow, fetch: fixtureFetch().fetch }).read();
     const future = new Date(now + MAX_CLOCK_SKEW_MS + 1).toISOString();
     expect(() => decodeSnapshot({ ...snapshot, generatedAt: future }, now)).toThrow();
+    const deepSwe = snapshot.sources.find(source => source.id === 'deepswe')!;
     for (const field of ['fetchedAt', 'sourceUpdatedAt']) {
-      const result = decodeSnapshot({ ...snapshot, sources: [{ ...snapshot.sources[0], [field]: future }] }, now);
+      const result = decodeSnapshot({ ...snapshot, sources: [{ ...deepSwe, [field]: future }] }, now);
       expect(result.sources[0]?.status).toBe('stale');
     }
   });

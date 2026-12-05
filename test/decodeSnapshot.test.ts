@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeSnapshot, SnapshotDecodeError } from '../src/server/decodeSnapshot.js';
 import { SnapshotService } from '../src/server/fetcher.js';
+import { MAX_CLOCK_SKEW_MS } from '../src/shared/limits.js';
 import { fixtureFetch, fixedNow } from './testUtils.js';
 
 describe('published snapshot decoder', () => {
@@ -31,6 +32,20 @@ describe('published snapshot decoder', () => {
     expect(next.sources.map(source => source.status)).toEqual(['error', 'stale', 'stale', 'stale']);
     expect(next.sources.slice(1).map(source => [source.fetchedAt, source.sourceUpdatedAt, source.rows]))
       .toEqual(previous.sources.slice(1).map(source => [source.fetchedAt, source.sourceUpdatedAt, source.rows]));
+  });
+
+  it('rejects contradictory Radar times and marks a coherent future round stale', async () => {
+    const now = fixedNow().getTime();
+    const snapshot = await new SnapshotService({ fetch: fixtureFetch().fetch, now: fixedNow }).read();
+    const radar = snapshot.sources.find(source => source.id === 'codexradar')!;
+    const future = new Date(now + MAX_CLOCK_SKEW_MS + 1).toISOString();
+    const scoreSnapshotAt = new Date(Date.parse(future) + 1).toISOString();
+    const updated = { ...radar, sourceUpdatedAt: future };
+    expect(() => decodeSnapshot({ ...snapshot, sources: [updated] }, now)).toThrow(SnapshotDecodeError);
+    const coherent = { ...updated, rows: radar.rows.map(row => ({ ...row, authorCompletedAt: future, scoreSnapshotAt })) };
+    expect(decodeSnapshot({ ...snapshot, sources: [coherent] }, now).sources[0]).toEqual({
+      ...coherent, status: 'stale',
+    });
   });
 
   it('rejects FrontierPhysics scores or audit dates in a failed collection', async () => {
