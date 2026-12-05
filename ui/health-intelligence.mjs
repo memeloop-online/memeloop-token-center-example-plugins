@@ -1,5 +1,5 @@
 const PLUGIN_ID = 'mtc-health-intelligence';
-const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1'];
+const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1', '1.4.2'];
 const COMPONENT_ID = 'health-intelligence';
 const ENDPOINT_ID = 'health-intelligence';
 const FRONTIER_ENDPOINT = 'frontierphysics';
