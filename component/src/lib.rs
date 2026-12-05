@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 wit_bindgen::generate!({ path: "../wit", world: "service-data-plugin" });
 mod frontier;
+mod radar;
 struct Collector;
 export!(Collector);
 
@@ -35,9 +36,6 @@ fn text(value: &Value) -> String {
 fn clean_text(value: Option<&str>) -> String {
     value.unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect::<String>().trim().into()
 }
-fn num(value: &Value) -> Value {
-    value.as_f64().filter(|v| v.is_finite()).map_or(Value::Null, |v| json!(v))
-}
 fn samples(value: &Value) -> Value { value.as_f64().filter(|v| v.is_finite() && *v >= 0.0).map_or(Value::Null, |v| json!(v.min(1e9).floor() as u64)) }
 fn fraction(value: &Value) -> Option<f64> {
     let v = value.as_f64()?;
@@ -65,9 +63,7 @@ fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>
 
 fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), String> {
     let (key, updated) = match source.normalizer.as_str() {
-        "codexradar_v1" => ("comprehensive_points", if let Some(values) = body["source_updated_at"].as_object() {
-            values.values().filter_map(date).max()
-        } else { date(&body["source_updated_at"]).or_else(|| date(&body["generated_at"])) }),
+        "codexradar_four_v1" => return radar::rows(body),
         "deepswe_v1" => ("rows", date(&body["generated_at"])),
         "aixhan_v1" => ("providerTimelines", None),
         _ => return Err("invalid_normalizer".into()),
@@ -120,27 +116,21 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
             result.push(row);
         } else {
             let model = text(&item["model"]);
-            let mut effort = text(&item[if source.normalizer == "codexradar_v1" { "effort" } else { "reasoning_effort" }]);
-            if source.normalizer == "deepswe_v1" && effort.is_empty() { effort = "unspecified".into(); }
-            if model.is_empty() || effort.is_empty() { continue; }
+            let mut effort = text(&item["reasoning_effort"]);
+            if effort.is_empty() { effort = "unspecified".into(); }
+            if model.is_empty() { continue; }
             let id: String = format!("{model}:{effort}").chars().take(180).collect();
-            if source.normalizer == "codexradar_v1" {
-                let Some(iq) = item["iq"].as_f64().filter(|v| (0.0..=200.0).contains(v)) else { continue; };
-                result.push(json!({"key":id,"model":model,"effort":effort,"iq":iq,
-                    "softwareIq":num(&item["software_iq"]),"visualIq":num(&item["visual_iq"]),"samples":samples(&item["samples"])}));
-            } else {
-                let Some(rate) = fraction(&item["pass_rate"]) else { continue; };
-                let config = text(&item["config"]);
-                let harness = text(&item["harness"]);
-                let id: String = if !config.is_empty() { config.clone() }
-                    else if harness.is_empty() { id } else { format!("{id}:{harness}") }.chars().take(180).collect();
-                result.push(json!({"key":id,"model":model,"effort":effort,"passRate":rate,
-                    "harness":nullable_text(&item["harness"]),"config":nullable_text(&item["config"]),
-                    "provider":nullable_text(&item["provider"]),"costBasis":nullable_text(&item["cost_basis"]),
-                    "passAt4":fraction(&item["pass_at_4"]),"averageCostUsd":bounded(&item["mean_cost_usd"],1e6),
-                    "outputTokens":bounded(&item["mean_output_tokens"],f64::MAX),
-                    "agentSteps":bounded(&item["mean_agent_steps"],f64::MAX),"samples":samples(&item["n_attempted"])}));
-            }
+            let Some(rate) = fraction(&item["pass_rate"]) else { continue; };
+            let config = text(&item["config"]);
+            let harness = text(&item["harness"]);
+            let id: String = if !config.is_empty() { config.clone() }
+                else if harness.is_empty() { id } else { format!("{id}:{harness}") }.chars().take(180).collect();
+            result.push(json!({"key":id,"model":model,"effort":effort,"passRate":rate,
+                "harness":nullable_text(&item["harness"]),"config":nullable_text(&item["config"]),
+                "provider":nullable_text(&item["provider"]),"costBasis":nullable_text(&item["cost_basis"]),
+                "passAt4":fraction(&item["pass_at_4"]),"averageCostUsd":bounded(&item["mean_cost_usd"],1e6),
+                "outputTokens":bounded(&item["mean_output_tokens"],f64::MAX),
+                "agentSteps":bounded(&item["mean_agent_steps"],f64::MAX),"samples":samples(&item["n_attempted"])}));
         }
     }
     if !input.is_empty() && result.is_empty() { return Err("invalid_payload".into()); }
@@ -148,7 +138,7 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
         fn rank(v: &Value) -> usize { match v["status"].as_str() { Some("error")=>0,Some("degraded")=>1,Some("unknown")=>2,_=>3 } }
         result.sort_by(|a,b| rank(a).cmp(&rank(b)).then_with(|| a["key"].as_str().cmp(&b["key"].as_str())));
     } else {
-        let score = if source.normalizer == "codexradar_v1" { "iq" } else { "passRate" };
+        let score = "passRate";
         result.sort_by(|a,b| b[score].as_f64().partial_cmp(&a[score].as_f64()).unwrap().then_with(|| a["key"].as_str().cmp(&b["key"].as_str())));
     }
     let updated = if source.normalizer == "aixhan_v1" { result.iter().filter_map(|v| v["checkedAt"].as_str()).max().map(str::to_owned) } else { updated };
@@ -202,7 +192,7 @@ fn host_failure(error: String) -> &'static str {
 }
 fn request(url: &str, robots: bool, html: bool, attempts: &mut u32) -> Result<(Vec<u8>, Option<String>), String> {
     let headers = json!({"accept":if robots {"text/plain"} else if html {"text/html"} else {"application/json"},
-        "user-agent":"mtc-health-intelligence/1.4.3 (public-readonly)"}).to_string();
+        "user-agent":concat!("mtc-health-intelligence/", env!("CARGO_PKG_VERSION"), " (public-readonly)")}).to_string();
     if robots {
         // Metadata-only preflight avoids downloading HTML app shells as robots text.
         // Unsupported HEAD falls back to the same bounded GET rules below.
@@ -257,10 +247,11 @@ fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
     if source.normalizer == "frontierphysics_v1" {
         return frontier::valid(&mut value.rows, value.source_updated_at.as_deref());
     }
+    if source.normalizer == "codexradar_four_v1" {
+        return radar::valid(&value.rows, value.source_updated_at.as_deref());
+    }
     if value.rows.len() > 24 { return false; }
     let input: Vec<Value> = value.rows.iter().map(|r| match source.normalizer.as_str() {
-        "codexradar_v1" => json!({"model":r["model"],"effort":r["effort"],"iq":r["iq"],
-            "software_iq":r["softwareIq"],"visual_iq":r["visualIq"],"samples":r["samples"]}),
         "deepswe_v1" => json!({"model":r["model"],"reasoning_effort":r["effort"],"pass_rate":r["passRate"],
             "pass_at_4":r["passAt4"],"mean_cost_usd":r["averageCostUsd"],"mean_output_tokens":r["outputTokens"],
             "mean_agent_steps":r["agentSteps"],"n_attempted":r["samples"],
@@ -275,7 +266,7 @@ fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
             "checkedAt":r["checkedAt"],"message":r["message"]}})
         },
     }).collect();
-    let key = match source.normalizer.as_str() { "codexradar_v1" => "comprehensive_points", "deepswe_v1" => "rows", _ => "providerTimelines" };
+    let key = match source.normalizer.as_str() { "deepswe_v1" => "rows", _ => "providerTimelines" };
     let mut body = json!({});
     body[key] = json!(input);
     // sourceUpdatedAt covers all original observations, including rows removed

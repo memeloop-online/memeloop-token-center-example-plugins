@@ -5,7 +5,7 @@ import { releaseManifest } from './prepare-health-release.mjs';
 
 const json = path => JSON.parse(readFileSync(path));
 const template = json('plugin.json');
-const observed = Date.parse('2026-09-07T07:46:00Z');
+const observed = Date.parse('2026-12-05T11:44:00Z');
 const primary = json('component-snapshot.json');
 const frontier = json('component-frontier-snapshot.json');
 const partial = structuredClone(primary.sources[0]);
@@ -18,6 +18,14 @@ test('splits one collection into independently signed fallbacks and preserves a 
   assert.deepEqual(endpoints[0].fallback.sources, raw.sources.slice(0, 3));
   assert.deepEqual(endpoints[1].fallback.sources, raw.sources.slice(3));
   assert.equal(endpoints[1].fallback.sources[0].rows.length, 33);
+});
+
+test('preserves the complete Codex Radar round for fixed-host browser acceptance', () => {
+  const full = { ...raw, sources: [...primary.sources, ...frontier.sources] };
+  const bytes = releaseManifest(template, full, observed);
+  const radar = JSON.parse(bytes).contributions.service_data[0].fallback.sources[0];
+  assert.deepEqual(radar, primary.sources[0]);
+  assert.equal(radar.rows.length, 46);
   writeFileSync('component-release-manifest.json', bytes);
 });
 

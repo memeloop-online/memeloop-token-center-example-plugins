@@ -14,7 +14,7 @@ describe('bounded public source collection', () => {
     expect(snapshot.schemaVersion).toBe(1);
     expect(snapshot.sources.map((source) => source.status)).toEqual(['ok', 'ok', 'ok', 'ok']);
     expect(setup.calls).toHaveLength(8);
-    expect(JSON.stringify(snapshot)).not.toContain('comprehensive_points');
+    expect(JSON.stringify(snapshot)).not.toContain('author_test_interval');
     expect(JSON.stringify(snapshot)).not.toContain('providerTimelines');
     expect(JSON.stringify(snapshot)).not.toContain('access_token');
   });
@@ -46,7 +46,7 @@ describe('bounded public source collection', () => {
     const setup = fixtureFetch();
     const fetch = async (input: string | URL, init?: RequestInit) => {
       const url = String(input);
-      if (failData && url.endsWith('/api/radar-insights')) return new Response('failure', { status: 503 });
+      if (failData && url.endsWith('/data/codex-four-task-results.json')) return new Response('failure', { status: 503 });
       return setup.fetch(url, init);
     };
     const service = new SnapshotService({ fetch, now: fixedNow, sleep: noWait, policy });
@@ -63,7 +63,7 @@ describe('bounded public source collection', () => {
     const setup = fixtureFetch();
     const fetch = async (input: string | URL, init?: RequestInit) => {
       const url = String(input);
-      if (malformed && url.endsWith('/api/radar-insights')) {
+      if (malformed && url.endsWith('/data/codex-four-task-results.json')) {
         return new Response(JSON.stringify({ comprehensive_points: [{ model: 'missing-fields' }] }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
@@ -171,22 +171,22 @@ describe('bounded public source collection', () => {
 
 describe('SSRF and robots helpers', () => {
   it('allows only exact reviewed origins', () => {
-    expect(() => assertExactAllowedOrigin('https://codexradar.com/api/radar-insights')).not.toThrow();
-    expect(() => assertExactAllowedOrigin('https://codexradar.com.evil.example/api/radar-insights')).toThrow();
-    expect(() => assertExactAllowedOrigin('http://codexradar.com/api/radar-insights')).toThrow();
-    expect(() => assertExactAllowedOrigin('https://codexradar.com@evil.example/api/radar-insights')).toThrow();
-    expect(() => assertExactAllowedOrigin('https://codexradar.com/api/radar-insights?refresh=1')).toThrow();
+    expect(() => assertExactAllowedOrigin('https://codexradar.com/data/codex-four-task-results.json')).not.toThrow();
+    expect(() => assertExactAllowedOrigin('https://codexradar.com.evil.example/data/codex-four-task-results.json')).toThrow();
+    expect(() => assertExactAllowedOrigin('http://codexradar.com/data/codex-four-task-results.json')).toThrow();
+    expect(() => assertExactAllowedOrigin('https://codexradar.com@evil.example/data/codex-four-task-results.json')).toThrow();
+    expect(() => assertExactAllowedOrigin('https://codexradar.com/data/codex-four-task-results.json?refresh=1')).toThrow();
   });
 
   it('applies the longest robots path rule, with Allow winning ties', () => {
-    const rules = parseRobots('User-agent: *\nDisallow: /api/\nAllow: /api/radar-insights\n', 'https://codexradar.com/robots.txt', '/api/radar-insights');
+    const rules = parseRobots('User-agent: *\nDisallow: /data/\nAllow: /data/codex-four-task-results.json\n', 'https://codexradar.com/robots.txt', '/data/codex-four-task-results.json');
     expect(rules.allowed).toBe(true);
-    expect(parseRobots('User-agent: *\nDisallow: /api/\n', 'https://codexradar.com/robots.txt', '/api/radar-insights').allowed).toBe(false);
-    expect(parseRobots('User-agent: Googlebot\nUser-agent: *\nDisallow: /api/\n', 'https://codexradar.com/robots.txt', '/api/radar-insights').allowed).toBe(false);
+    expect(parseRobots('User-agent: *\nDisallow: /data/\n', 'https://codexradar.com/robots.txt', '/data/codex-four-task-results.json').allowed).toBe(false);
+    expect(parseRobots('User-agent: Googlebot\nUser-agent: *\nDisallow: /data/\n', 'https://codexradar.com/robots.txt', '/data/codex-four-task-results.json').allowed).toBe(false);
   });
 
   it('keeps a user-agent group active across blank lines', () => {
-    const rules = parseRobots('User-agent: *\n\nDisallow: /api/\n', 'https://codexradar.com/robots.txt', '/api/radar-insights');
+    const rules = parseRobots('User-agent: *\n\nDisallow: /data/\n', 'https://codexradar.com/robots.txt', '/data/codex-four-task-results.json');
     expect(rules.allowed).toBe(false);
   });
 

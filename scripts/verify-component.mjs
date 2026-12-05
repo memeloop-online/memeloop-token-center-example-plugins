@@ -11,7 +11,7 @@ const fixtureFetch = async (url) => {
   return new Response(robots ? 'User-agent: *\nAllow: /\n' : readFileSync('test/fixtures/'+source.source+(html?'.html':'.json'),'utf8'),
     { headers: { 'content-type': robots ? 'text/plain' : html ? 'text/html' : 'application/json' } });
 };
-const reference = await new SnapshotService({fetch:fixtureFetch,now:()=>new Date('2026-09-07T07:44:00Z')}).read();
+const reference = await new SnapshotService({fetch:fixtureFetch,now:()=>new Date('2026-12-05T11:42:00Z')}).read();
 assert.equal(actual.sources.length,reference.sources.length);
 for(let i=0;i<actual.sources.length;i++) {
   assert.equal(actual.sources[i].id,reference.sources[i].id);

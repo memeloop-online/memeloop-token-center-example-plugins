@@ -10,7 +10,7 @@ service-data envelope.
 `createRuntimeCollector(config, authority, fetch)` is exported from the server
 package. `config.sources` is required and nonempty, with no implicit default
 registry. Each source declares ID, label, HTTPS page/data/robots URLs, exact data
-path, observation lifetime, and one versioned normalizer: `codexradar_v1`,
+path, observation lifetime, and one versioned normalizer: `codexradar_four_v1`,
 `deepswe_v1`, `aixhan_v1`, or `frontierphysics_v1`. Unknown selectors fail closed.
 
 Authority comes from the verified manifest, never browser or tenant input.
@@ -118,3 +118,11 @@ independent 12-second deadline, refresh lease, cache entry and failure backoff.
 The worker visits the primary endpoint first. The UI displays each result as
 soon as it arrives; a FrontierPhysics transport failure cannot replace the
 primary snapshot. The public Pages snapshot continues to aggregate sources.
+
+
+Codex Radar uses its public four-task results feed. The adapter accepts a completed
+round with all declared configurations present and returns the published combined
+and pelican task scores on their own 0–100 scales. The scoring protocol, round,
+author test interval, and score snapshot time accompany each configuration.
+Collection time is separate. Earlier IQ records are not carried into this feed;
+other sources keep their own cached records and collection timestamps.

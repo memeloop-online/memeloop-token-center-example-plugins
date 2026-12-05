@@ -15,7 +15,9 @@ export function fixtureText(name: string): string {
 
 export function fixtureFetch(
   bodies: Partial<Record<string, unknown>> = {
-    codexradar: fixture('codexradar.json'),
+    codexradar: { ...(fixture('codexradar.json') as object),
+      author_test_interval: { started_at: '2026-09-07T01:59:43Z', completed_at: '2026-09-07T06:58:38Z' },
+      score_snapshot_at: '2026-09-07T07:00:00Z' },
     deepswe: fixture('deepswe.json'),
     aixhan: fixture('aixhan.json'),
     frontierphysics: fixtureText('frontierphysics.html'),

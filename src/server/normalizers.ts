@@ -1,3 +1,4 @@
+import { maxSourceRows } from '../shared/limits.js';
 import type {
   AixHanRow,
   CodexRadarRow,
@@ -81,37 +82,55 @@ function requiredText(value: unknown): string | null {
   return result === '' ? null : result;
 }
 
+export const CODEX_RADAR_PROTOCOL = 'codex-four-weighted-150-v2';
+export const CODEX_RADAR_SCHEMA = 'codex-four-task-results/1';
+function radarToken(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 80 && /^[A-Za-z0-9._-]+$/.test(value);
+}
+
+function radarDate(value: unknown): string | null {
+  if (typeof value !== 'string'
+    || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    || isoDate(value.slice(0, 10))?.slice(0, 10) !== value.slice(0, 10)
+    || value.slice(11, 13) > '23') return null;
+  const date = isoDate(value);
+  return date?.length === 24 ? date : null;
+}
+
 export function normalizeCodexRadar(payload: unknown): NormalizedCodexRadar {
   const body = record(payload);
-  if (!body) throw new InvalidPayloadError();
-  const pointValues = requiredArray(body.comprehensive_points);
+  if (!body || body.schema !== CODEX_RADAR_SCHEMA || body.protocol !== CODEX_RADAR_PROTOCOL
+    || body.publication_status !== 'complete' || body.all_graded !== true
+    || typeof body.expected !== 'number' || !Number.isSafeInteger(body.expected)
+    || body.expected <= 0 || body.graded !== body.expected || !radarToken(body.round_id)) throw new InvalidPayloadError();
+  const points = requiredArray(body.rows);
+  if (points.length === 0 || points.length > maxSourceRows('codexradar')
+    || body.configurations !== points.length) throw new InvalidPayloadError();
+  const interval = record(body.author_test_interval);
+  const authorStartedAt = radarDate(interval?.started_at);
+  const authorCompletedAt = radarDate(interval?.completed_at);
+  const scoreSnapshotAt = radarDate(body.score_snapshot_at);
+  if (!authorStartedAt || !authorCompletedAt || !scoreSnapshotAt
+    || authorStartedAt > authorCompletedAt || authorCompletedAt > scoreSnapshotAt) throw new InvalidPayloadError();
   const rows: CodexRadarRow[] = [];
-  for (const value of pointValues) {
+  const keys = new Set<string>();
+  for (const value of points) {
     const point = record(value);
-    const model = point ? requiredText(point.model) : null;
-    const effort = point ? requiredText(point.effort) : null;
-    const iq = point ? finiteNumber(point.iq) : null;
-    if (!model || !effort || iq === null || iq < 0 || iq > 200) continue;
-    rows.push({
-      key: `${model}:${effort}`.slice(0, 180),
-      model,
-      effort,
-      iq,
-      softwareIq: point ? finiteNumber(point.software_iq) : null,
-      visualIq: point ? finiteNumber(point.visual_iq) : null,
-      samples: point ? nonNegativeInteger(point.samples) : null,
-    });
+    const model = point?.model;
+    const effort = point?.effort;
+    const combinedScore = finiteNumber(record(point?.combined)?.score);
+    const pelicanScore = finiteNumber(record(point?.pelican)?.score);
+    if (!radarToken(model) || !radarToken(effort) || combinedScore === null || combinedScore < 0 || combinedScore > 100
+      || pelicanScore === null || pelicanScore < 0 || pelicanScore > 100) throw new InvalidPayloadError();
+    const key = JSON.stringify([model, effort]);
+    if (keys.has(key)) throw new InvalidPayloadError();
+    keys.add(key);
+    rows.push({ key, model, effort, combinedScore, pelicanScore, roundId: body.round_id,
+      protocol: CODEX_RADAR_PROTOCOL, authorStartedAt, authorCompletedAt, scoreSnapshotAt });
   }
-  if (pointValues.length > 0 && rows.length === 0) throw new InvalidPayloadError();
-  rows.sort((left, right) => right.iq - left.iq || left.key.localeCompare(right.key));
-  return {
-    // The public page accepts a timestamp map as well as a single timestamp.
-    sourceUpdatedAt: record(body.source_updated_at)
-      ? Object.values(record(body.source_updated_at)!).map(isoDate)
-        .filter((value): value is string => value !== null).sort().at(-1) ?? null
-      : isoDate(body.source_updated_at) ?? isoDate(body.generated_at),
-    rows: rows.slice(0, MAX_ROWS),
-  };
+  rows.sort((left, right) => right.combinedScore - left.combinedScore
+    || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
+  return { sourceUpdatedAt: authorCompletedAt, rows };
 }
 
 export function normalizeDeepSwe(payload: unknown): NormalizedDeepSwe {

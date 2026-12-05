@@ -59,6 +59,27 @@ try {
       await card.getByText(/来源更新时间:/).waitFor();
       assert.doesNotMatch(await card.innerText(), /1970|采集正常/);
     }
+    const radar = page.locator('section').filter({
+      has: page.getByRole('heading', { name: 'Codex Radar 模型能力', exact: true }),
+    }).last();
+    const radarSelect = radar.getByRole('combobox', { name: 'Codex Radar 模型能力 图表指标' });
+    await radar.getByText('发布时快照', { exact: true }).waitFor();
+    await radar.getByText('组合任务得分', { exact: true }).first().waitFor();
+    assert.equal(await radarSelect.inputValue(), 'combinedScore');
+    await radar.locator('canvas').first().waitFor();
+    await radarSelect.selectOption('pelicanScore');
+    assert.equal(await radarSelect.inputValue(), 'pelicanScore');
+    await radar.getByText('前 12 / 共 46 条有效记录').waitFor();
+    await radar.getByText('查看全部 46 条记录', { exact: true }).click();
+    const radarRecord = radar.locator('article').filter({ has: page.getByText('gpt-6.2-sol', { exact: true }) })
+      .filter({ has: page.getByText('low', { exact: true }) });
+    await radarRecord.getByText('69', { exact: true }).waitFor();
+    await radarRecord.getByText('80', { exact: true }).waitFor();
+    assert.doesNotMatch(await radar.innerText(), /综合 IQ|软件 IQ|视觉 IQ/);
+    const bounds = await radar.evaluate(el => ({ scroll: el.scrollWidth, width: el.clientWidth }));
+    assert.ok(bounds.scroll <= bounds.width + 1, `Codex Radar overflows at ${width}px: ${JSON.stringify(bounds)}`);
+    await radar.getByText('查看全部 46 条记录', { exact: true }).click();
+    await radar.screenshot({ path: `health-published-snapshot-${width}-radar.png` });
     const healthCard = page.locator('section').filter({
       has: page.getByRole('heading', { name: 'CDK 模型健康', exact: true }),
     }).last();

@@ -184,9 +184,17 @@ describe('signed operator UI module', () => {
     const cost = module.comparisonOption({ rows: [{ model: 'm', averageCostUsd: 4.429117203539823 }] }, 'averageCostUsd', 'USD');
     expect(cost.series[0].data[0]).toBe(4.429117203539823);
     expect(cost.series[0].label.formatter({ value: 4.429117203539823 })).toBe('4.4291');
-    const negative = module.comparisonOption({ rows: [{ model: 'm', visualIq: -6.5 }] }, 'visualIq', 'Visual IQ');
-    expect(negative.series[0].data).toEqual([-6.5]);
-    expect(negative.xAxis).toMatchObject({ min: -6.5, max: 0 });
+    const radar = { id: 'codexradar', endpoint: 'https://codexradar.com/data/codex-four-task-results.json',
+      rows: [{ model: 'gpt-6-astra', effort: 'high', protocol: 'codex-four-weighted-150-v2',
+        combinedScore: 69, pelicanScore: 100 }] };
+    const combined = module.comparisonOption(radar, 'combinedScore', 'Combined task score', { compact: true });
+    const pelican = module.comparisonOption(radar, 'pelicanScore', 'Pelican task score', { compact: true });
+    expect(combined.series[0].data).toEqual([69]);
+    expect(pelican.series[0].data).toEqual([100]);
+    expect(combined.xAxis.max).toBe(100);
+    expect(pelican.xAxis.max).toBe(100);
+    expect(combined.yAxis.axisLabel.formatter('', 0)).toBe('gpt-6-astra\nhigh');
+    expect(module.rankedRows({ ...radar, endpoint: 'https://codexradar.com/api/radar-insights' }, 'combinedScore')).toEqual([]);
     const latency = module.comparisonOption({ rows: [] }, 'latencyMs', 'ms');
     expect(latency.xAxis.axisLabel.formatter(2000)).toBe('2k');
     const history = module.historyOption({ sample0At: '2026-11-04T20:29:00Z', sample0LatencyMs: null,

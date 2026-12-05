@@ -1,5 +1,7 @@
 const PLUGIN_ID = 'mtc-health-intelligence';
-const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1', '1.4.2', '1.4.3'];
+const RADAR_ENDPOINT = 'https://codexradar.com/data/codex-four-task-results.json';
+const RADAR_PROTOCOL = 'codex-four-weighted-150-v2';
+const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1', '1.4.2', '1.4.3', '1.5.0'];
 const COMPONENT_ID = 'health-intelligence';
 const ENDPOINT_ID = 'health-intelligence';
 const FRONTIER_ENDPOINT = 'frontierphysics';
@@ -93,7 +95,7 @@ const STRINGS = {
   history: { en: 'Recent response-start observations', zh: '近期开始响应耗时' },
   historyHelp: { en: 'Up to six actual checks per provider. Missing values appear as gaps.', zh: '每个提供方最多展示最近 6 次实际检查；缺失值以断点显示。' },
   scopeHealth: { en: 'Third-party provider checks. Latency measures the wait until the upstream begins responding.', zh: '第三方提供方探测；耗时为上游开始响应前的等待时间。' },
-  scopeRadar: { en: 'Codex Radar benchmark IQ scores. Compare only within this source and reasoning setting.', zh: 'Codex Radar 的 IQ 评测分数，仅在同一来源与推理档位下比较。' },
+  scopeRadar: { en: 'Published scores from the same completed Codex Radar round, on a 0–100 scale.', zh: '来自 Codex Radar 同一已完成轮次的公开得分，满分均为 100。' },
   scopeSwe: { en: 'Single-attempt pass rate counts individual attempts; Pass@4 counts tasks passed within four attempts. Costs are in USD; see records for the pricing basis.', zh: '单次通过率统计一次尝试；Pass@4 统计四次尝试内通过率。成本单位为美元，计价依据见记录。' },
   scopeFrontier: { en: 'Audited pass rate across frontier physics research tasks, by model and harness. Infrastructure failures are excluded from scoring.', zh: '前沿物理研究任务的审计通过率，按模型和评测工具区分。基础设施故障不计分。' },
   probes: { en: 'Service probes', zh: '服务探测' },
@@ -110,10 +112,13 @@ const COLUMN_LABELS = {
   model: { en: 'Model', zh: '模型' },
   name: { en: 'Name', zh: '名称' },
   effort: { en: 'Effort', zh: '推理档位' },
-  iq: { en: 'IQ', zh: '综合 IQ' },
-  softwareIq: { en: 'Software IQ', zh: '软件 IQ' },
-  visualIq: { en: 'Visual IQ', zh: '视觉 IQ' },
-  samples: { en: 'Samples', zh: '样本数' },
+  combinedScore: { en: 'Combined task score', zh: '组合任务得分' },
+  pelicanScore: { en: 'Pelican task score', zh: '鹈鹕任务得分' },
+  roundId: { en: 'Round', zh: '评测轮次' },
+  protocol: { en: 'Scoring protocol', zh: '评分协议' },
+  authorStartedAt: { en: 'Test started', zh: '测试开始' },
+  authorCompletedAt: { en: 'Test completed', zh: '测试结束' },
+  scoreSnapshotAt: { en: 'Score snapshot', zh: '得分快照时间' },
   passRate: { en: 'Single-attempt pass rate', zh: '单次通过率' },
   confidenceHalfWidth: { en: '95% interval (± percentage points)', zh: '95% 区间（± 百分点）' },
   scheduledRuns: { en: 'Scheduled runs', zh: '计划运行次数' },
@@ -134,11 +139,11 @@ const COLUMN_LABELS = {
   message: { en: 'Message', zh: '消息' },
 };
 
-const DATE_COLUMNS = new Set(['checkedAt']);
+const RADAR_RECORD_FIELDS = ['model', 'effort', 'combinedScore', 'pelicanScore'];
+const DATE_COLUMNS = new Set(['checkedAt', 'authorStartedAt', 'authorCompletedAt', 'scoreSnapshotAt']);
 const METRICS = {
-  iq: { unit: 'IQ', direction: 'higher', precision: 2 },
-  softwareIq: { unit: 'IQ', direction: 'higher', precision: 2, min: -1000, max: 1000 },
-  visualIq: { unit: 'IQ', direction: 'higher', precision: 2, min: -1000, max: 1000 },
+  combinedScore: { unit: '/ 100', direction: 'higher', precision: 2, max: 100 },
+  pelicanScore: { unit: '/ 100', direction: 'higher', precision: 2, max: 100 },
   passRate: { unit: '%', direction: 'higher', precision: 1 },
   passAt4: { unit: '%', direction: 'higher', precision: 1 },
   confidenceHalfWidth: { unit: '%', precision: 1 },
@@ -148,13 +153,20 @@ const METRICS = {
 };
 const SOURCE_VIEW = {
   aixhan: { scope: 'scopeHealth', fields: ['latencyMs', 'pingLatencyMs', 'status'], kind: 'probes' },
-  codexradar: { scope: 'scopeRadar', fields: ['iq', 'softwareIq', 'visualIq'], kind: 'benchmarks' },
+  codexradar: { scope: 'scopeRadar', fields: ['combinedScore', 'pelicanScore'], kind: 'benchmarks' },
   deepswe: { scope: 'scopeSwe', fields: ['passRate', 'passAt4', 'averageCostUsd'], kind: 'benchmarks' },
   frontierphysics: { scope: 'scopeFrontier', fields: ['passRate'], kind: 'benchmarks', dateOnly: true },
 };
 const sourceView = id => Object.hasOwn(SOURCE_VIEW, id) ? SOURCE_VIEW[id] : undefined;
 const metric = field => Object.hasOwn(METRICS, field) ? METRICS[field] : undefined;
-const sourceRows = source => Array.isArray(source.rows) ? source.rows.slice(0, source.id === 'frontierphysics' ? MAX_ROWS : DEFAULT_SOURCE_ROWS) : [];
+function sourceRows(source) {
+  if (!Array.isArray(source.rows)) return [];
+  if (source.id === 'codexradar') {
+    return source.endpoint === RADAR_ENDPOINT && source.rows.every(row => row?.protocol === RADAR_PROTOCOL)
+      ? source.rows.slice(0, MAX_ROWS) : [];
+  }
+  return source.rows.slice(0, source.id === 'frontierphysics' ? MAX_ROWS : DEFAULT_SOURCE_ROWS);
+}
 const rankingLabel = row => [row.name || row.model || row.key, row.effort, row.harness].filter(Boolean).join(' · ');
 
 export function rankedRows(source, field) {
@@ -163,7 +175,8 @@ export function rankedRows(source, field) {
   return sourceRows(source).filter(row => typeof row?.[field] === 'number' && Number.isFinite(row[field])
     && row[field] >= (metadata.min ?? 0) && row[field] <= (metadata.max ?? (metadata.unit === '%' ? 1 : Infinity)))
     .sort((a, b) => (metadata.direction === 'lower' ? a[field] - b[field] : b[field] - a[field])
-      || String(a.key ?? rankingLabel(a)).localeCompare(String(b.key ?? rankingLabel(b))));
+      || (source.id === 'codexradar' ? (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+        : String(a.key ?? rankingLabel(a)).localeCompare(String(b.key ?? rankingLabel(b)))));
 }
 
 function columnsOf(rows) {
@@ -244,12 +257,18 @@ export function comparisonOption(source, field, title, { compact = false, detail
     }), triggerOn: 'mousemove|click' },
     grid: { left: 6, right: 44, top: 26, bottom: 8, containLabel: true },
     xAxis: { type: 'value', min: minimum, name: unit, nameLocation: 'middle', nameGap: 18,
-      position: 'top', splitNumber: compact ? 2 : 4, ...(percent ? { max: 100 } : minimum < 0 && maximum === 0 ? { max: 0 } : {}), axisLabel: {
+      position: 'top', splitNumber: compact ? 2 : 4, ...(percent || metadata.max === 100 ? { max: 100 } : minimum < 0 && maximum === 0 ? { max: 0 } : {}), axisLabel: {
         hideOverlap: true, formatter: value => percent ? `${value}%`
           : unit === 'ms' && Math.abs(value) >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value),
       } },
     yAxis: { type: 'category', inverse: true, data: rows.map(rankingLabel),
-      axisLabel: { width: compact ? 78 : 135, overflow: 'truncate', fontSize: 11 } },
+      axisLabel: { width: compact ? 78 : 135,
+        overflow: 'truncate', fontSize: 11, ...(source.id === 'codexradar' ? {
+          formatter: (name, index) => {
+            const { model, effort } = rows[index] ?? {};
+            return model && effort ? `${model}\n${effort}` : name;
+          },
+        } : {}) } },
     series: [{ type: 'bar', name: title, barMaxWidth: 16, itemStyle: { borderRadius: [0, 3, 3, 0] },
       data: rows.map(row => source.id === 'aixhan' ? { value: row[field],
         itemStyle: { color: statusColor[row.status] || statusColor.unknown } }
@@ -485,7 +504,7 @@ export function activateOperatorUi(host) {
         h('summary', { style: { cursor: 'pointer', padding: '8px 0' } }, lang === 'zh' ? `查看全部 ${rows.length} 条记录` : `View all ${rows.length} records`),
         h('div', { className: styles.records }, rows.map((row, index) => h('article', {
           key: `${row?.key || 'record'}:${index}`, className: styles.record,
-        }, h('dl', { className: styles.values }, columnsOf([row]).map(column => h(React.Fragment, { key: column },
+        }, h('dl', { className: styles.values }, (source.id === 'codexradar' ? RADAR_RECORD_FIELDS : columnsOf([row])).map(column => h(React.Fragment, { key: column },
           h('dt', null, columnLabel(column, source.id)),
           h('dd', { className: styles.value }, formatCell(column, row[column])))))))));
     };
@@ -549,12 +568,22 @@ export function activateOperatorUi(host) {
 
     const renderSource = ({ source, snapshot, loadFailed }) => {
       const view = sourceView(source.id);
-      const status = snapshot.publishedSnapshot && source.status !== 'error' && source.rows?.length ? 'published' : freshnessReason({ ...source, collectionStale: snapshot.collectionStale || loadFailed, fetchedAt: snapshot.collectionFetchedAt || source.fetchedAt }, now);
+      const isRadar = source.id === 'codexradar';
+      const radar = isRadar ? sourceRows(source)[0] : undefined;
+      const incompatibleRadar = isRadar && (source.endpoint !== RADAR_ENDPOINT || (source.rows?.length && !radar));
+      const collectionTime = isRadar || snapshot.publishedSnapshot ? source.fetchedAt : snapshot.collectionFetchedAt;
+      const status = incompatibleRadar ? 'error'
+        : snapshot.publishedSnapshot && source.status !== 'error' && source.rows?.length ? 'published'
+          : freshnessReason({ ...source, collectionStale: snapshot.collectionStale || loadFailed,
+            fetchedAt: collectionTime || source.fetchedAt }, now);
       const sourceHref = safeSourceHref(source.pageUrl);
       const metaItems = [
-        `${text(STRINGS.fetchedAt)}: ${formatDate(snapshot.publishedSnapshot ? source.fetchedAt : snapshot.collectionFetchedAt)}`,
-        `${view?.kind === 'probes' ? (lang === 'zh' ? '最近探测' : 'Latest check') : (lang === 'zh' ? '来源更新时间' : 'Source updated')}: ${formatDate(source.sourceUpdatedAt, view?.dateOnly)}`,
+        `${text(STRINGS.fetchedAt)}: ${formatDate(incompatibleRadar ? null : collectionTime)}`,
+        `${view?.kind === 'probes' ? (lang === 'zh' ? '最近探测' : 'Latest check') : (lang === 'zh' ? '来源更新时间' : 'Source updated')}: ${formatDate(incompatibleRadar ? null : source.sourceUpdatedAt, view?.dateOnly)}`,
       ];
+      if (radar) for (const field of ['roundId', 'protocol', 'authorStartedAt', 'authorCompletedAt', 'scoreSnapshotAt']) {
+        metaItems.push(`${columnLabel(field, source.id)}: ${formatCell(field, radar[field])}`);
+      }
       if (source.error || status === 'error') metaItems.push(text(STRINGS.unavailable));
       if (status === 'sourceOld') metaItems.push(text(STRINGS.sourceOldHelp));
       if (status === 'sourceUnknown') metaItems.push(text(STRINGS.missingHelp));
