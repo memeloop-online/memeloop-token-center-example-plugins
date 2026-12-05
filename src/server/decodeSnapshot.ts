@@ -5,6 +5,7 @@ import type {
   DeepSweRow,
   HealthIntelligenceSnapshot,
   SourceId,
+  SourceMeta,
   SourceSnapshot,
 } from '../shared/types.js';
 import { isSourceId, type SourceRow } from '../shared/types.js';
@@ -50,7 +51,7 @@ function date(value: unknown): value is string {
   return text(value, 80) && !Number.isNaN(Date.parse(value));
 }
 
-function sourceMeta(value: Record<string, unknown>, id: SourceId): boolean {
+function sourceMeta(value: Record<string, unknown>, id: SourceId): value is Record<string, unknown> & SourceMeta {
   return value.id === id
     && text(value.label, 120)
     && publicUrl(value.pageUrl)
@@ -137,7 +138,7 @@ function source(value: unknown): SourceSnapshot | null {
   // the incompatible Radar source and never seed the new endpoint with IQ.
   if (id === 'codexradar' && candidate.endpoint === 'https://codexradar.com/api/radar-insights') {
     return { ...candidate, id, endpoint: CODEX_RADAR_ENDPOINT, status: 'error',
-      sourceUpdatedAt: null, rows: [], error: 'previous Codex Radar format retired' } as SourceSnapshot;
+      sourceUpdatedAt: null, rows: [], error: 'previous Codex Radar format retired' };
   }
 
   const decode = Object.hasOwn(rowDecoders, id) ? rowDecoders[id]! : scalarRow;
