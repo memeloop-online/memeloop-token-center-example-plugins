@@ -67,7 +67,13 @@ try {
     await radar.getByText('组合任务得分', { exact: true }).first().waitFor();
     assert.equal(await radarSelect.inputValue(), 'combinedScore');
     await radar.locator('canvas').first().waitFor();
-    await radarSelect.selectOption('pelicanScore');
+    if (width === 320) {
+      await radarSelect.focus();
+      assert.equal(await radarSelect.evaluate(select => document.activeElement === select), true);
+      await page.keyboard.press('ArrowDown');
+    } else {
+      await radarSelect.selectOption('pelicanScore');
+    }
     assert.equal(await radarSelect.inputValue(), 'pelicanScore');
     await radar.getByText('前 12 / 共 46 条有效记录').waitFor();
     await radar.getByText('查看全部 46 条记录', { exact: true }).click();
@@ -115,6 +121,12 @@ try {
     await page.getByText('Synthetic model 32', { exact: true }).first().waitFor();
     await page.locator('canvas').first().waitFor();
     await page.screenshot({ path: `health-published-snapshot-${width}.png`, fullPage: true });
+    const documentBounds = await page.evaluate(() => ({
+      width: document.documentElement.clientWidth,
+      scroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+    }));
+    assert.ok(documentBounds.scroll <= documentBounds.width + 1,
+      `Document overflows at ${width}px: ${JSON.stringify(documentBounds)}`);
     assert.deepEqual(errors, []);
     await page.close();
   }

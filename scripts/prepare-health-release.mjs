@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { requireFreshRadarSnapshot } from '../dist/server/server/releaseRadar.js';
 import { decodeSnapshot } from '../dist/server/server/decodeSnapshot.js';
 
 const LIMIT = 1_048_576;
@@ -45,5 +46,7 @@ export function releaseManifest(template, raw, now = Date.now(), manifestLimit =
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [template, snapshot, output] = process.argv.slice(2);
   if (!template || !snapshot || !output) throw new Error('Usage: prepare-health-release MANIFEST SNAPSHOT OUTPUT');
-  await writeFile(output, releaseManifest(JSON.parse(await readFile(template)), JSON.parse(await readFile(snapshot))));
+  const snapshotValue = JSON.parse(await readFile(snapshot));
+  requireFreshRadarSnapshot(snapshotValue);
+  await writeFile(output, releaseManifest(JSON.parse(await readFile(template)), snapshotValue));
 }

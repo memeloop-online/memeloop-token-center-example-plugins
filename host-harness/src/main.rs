@@ -1,4 +1,5 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
@@ -12,6 +13,8 @@ const EPOCH_TICK: Duration = Duration::from_millis(10);
 struct State {
     mode: &'static str, calls: usize, data_calls: usize, robots_gets: usize, robots: &'static str,
     limits: StoreLimits, deadline: Instant, host_failure: Option<(String, bool)>,
+    live_radar: Option<(Vec<u8>, Value)>,
+    live_radar_served: Option<(String, usize)>,
 }
 impl memeloop::token_center::host::Host for State {
     fn log(&mut self, _: String, _: String) {}
@@ -41,6 +44,14 @@ impl memeloop::token_center::host::Host for State {
         }
         if robots && method == "HEAD" && self.mode == "head_network" { return Err("private transport exception".into()); }
         if !robots && self.mode == "network" { return Err("private transport exception".into()); }
+        if !robots && source["source"] == "codexradar" && let Some((bytes, headers)) = &self.live_radar {
+            assert!(bytes.len() <= BODY_LIMIT, "unchanged host response body cap");
+            assert!(self.live_radar_served.is_none(), "live Radar response consumed once");
+            self.live_radar_served = Some((format!("{:x}", Sha256::digest(bytes)), bytes.len()));
+            return Ok(serde_json::to_vec(&json!({
+                "status": 200, "headers": headers, "body_base64": STANDARD.encode(bytes),
+            })).unwrap());
+        }
         let mut bytes = if robots { if self.mode == "robots_denied_one" && source["source"] == "codexradar" {b"User-agent: *\nDisallow: /\n".to_vec()} else {self.robots.as_bytes().to_vec()} }
             else { std::fs::read(format!("test/fixtures/{}.{}", source["source"].as_str().unwrap(), if frontier { "html" } else { "json" })).unwrap() };
         if !robots && self.mode == "mixed" && source["source"] == "aixhan" {
@@ -156,7 +167,6 @@ fn public_size_fixture(source: &str, bytes: Vec<u8>, near_cap: bool) -> Vec<u8> 
             950_000
             }
         },
-        "codexradar" => 158_692,
         _ => return bytes,
     };
     value["synthetic_padding"] = json!("");
@@ -173,7 +183,8 @@ fn execution(engine: &Engine, component: &Component, linker: &Linker<State>, mod
     -> wasmtime::Result<(Store<State>, ServiceDataPlugin)> {
     let limits = StoreLimitsBuilder::new().memory_size(MEMORY).table_elements(100_000)
         .instances(8).tables(2).memories(2).build();
-    let mut store = Store::new(engine, State { mode, calls: 0, data_calls: 0, robots_gets: 0, robots, limits, deadline: Instant::now() + TIMEOUT, host_failure: None });
+    let mut store = Store::new(engine, State { mode, calls: 0, data_calls: 0, robots_gets: 0, robots, limits, deadline: Instant::now() + TIMEOUT, host_failure: None,
+        live_radar: None, live_radar_served: None });
     store.limiter(|s| &mut s.limits);
     store.set_fuel(FUEL)?;
     store.set_epoch_deadline(TIMEOUT.as_millis().div_ceil(EPOCH_TICK.as_millis()) as u64);
@@ -191,6 +202,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ServiceDataPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
 
     let allow = "User-agent: *\nAllow: /\n";
+    if let Some(directory) = std::env::args_os().nth(1) {
+        let directory = std::path::PathBuf::from(directory);
+        let mut input = std::fs::File::open(directory.join("response.json"))?;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(&mut input, BODY_LIMIT as u64 + 1), &mut bytes)?;
+        assert!(!bytes.is_empty() && bytes.len() <= BODY_LIMIT);
+        let headers: Value = serde_json::from_slice(&std::fs::read(directory.join("headers.json"))?)?;
+        let manifest: Value = serde_json::from_str(include_str!("../../plugin.json"))?;
+        let config = manifest["contributions"]["service_data"][0]["component_adapter"]["config"].to_string();
+        let (mut store, bindings) = execution(&engine, &component, &linker, "live_radar", allow)?;
+        store.data_mut().live_radar = Some((bytes, headers));
+        let guest = bindings.memeloop_token_center_service_data_v1();
+        let collected = guest.call_collect(&mut store, "health-three-source-v1", &config)?.expect("live response collect");
+        let collect_fuel = FUEL - store.get_fuel()?;
+        let normalized = guest.call_normalize(&mut store, "health-snapshot-v1", &config, &collected)?.expect("live response normalize");
+        assert!(Instant::now() < store.data().deadline);
+        assert!(collected.len() <= BODY_LIMIT && normalized.len() <= BODY_LIMIT);
+        let snapshot: Value = serde_json::from_str(&normalized)?;
+        let source = &snapshot["sources"][0];
+        assert_eq!(source["id"], "codexradar");
+        assert_eq!(source["status"], "ok");
+        assert!(!source["rows"].as_array().unwrap().is_empty());
+        let (hash, size) = store.data().live_radar_served.as_ref().expect("guest received genuine response bytes");
+        std::fs::write(directory.join("guest.json"), serde_json::to_vec(&json!({
+            "source":source, "responseSha256":hash, "responseBytes":size,
+            "limits":{"fuel":FUEL,"collectFuel":collect_fuel,"totalFuel":FUEL-store.get_fuel()?,
+                "bodyBytes":BODY_LIMIT,"memoryBytes":MEMORY,"timeoutMillis":TIMEOUT.as_millis()},
+        }))?)?;
+        return Ok(());
+    }
     let mut fuel_used = 0;
     let mut measurements = Vec::new();
     let mut snapshots = Vec::new();
@@ -362,7 +403,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write("component-bounds.json", serde_json::to_vec_pretty(&json!({
         "fuel":FUEL,"fixture_fuel_used":fuel_used,"measurements":measurements,"requires_service_data_fuel":100000000,"memory_bytes":MEMORY,"timeout_millis":TIMEOUT.as_millis(),
         "epoch_tick_millis":10,"body_limit":BODY_LIMIT,"shared_collect_normalize_budget":true,
-        "robots_html_over_text_limit":true,"html_robots_content_length":916003,"html_robots_gets":0,"head_405_501_fallback":true,"public_response_sizes":[158692,94758,441710,471098],"robots_text_over_limit_rejected":true,"robots_404_410":true,
+        "robots_html_over_text_limit":true,"html_robots_content_length":916003,"html_robots_gets":0,"head_405_501_fallback":true,"public_response_sizes":[94758,441710,471098],"robots_text_over_limit_rejected":true,"robots_404_410":true,
         "mixed_offset_ordering":true,"robots_denied_data_requests":0,"http_envelope_negatives":true
     }))?)?;
     println!("actual bounded Wasmtime component: fixture fuel {fuel_used}/{FUEL}, mixed offsets, robots zero data requests, envelope failures");

@@ -616,6 +616,7 @@ dependencies = [
  "base64",
  "jsonschema",
  "serde_json",
+ "sha2",
  "wasmtime",
 ]
 
