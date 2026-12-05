@@ -64,8 +64,9 @@ try {
     }).last();
     const radarSelect = radar.getByRole('combobox', { name: 'Codex Radar 模型能力 图表指标' });
     await radar.getByText('发布时快照', { exact: true }).waitFor();
-    await radar.getByText('组合任务得分', { exact: true }).first().waitFor();
+    await radarSelect.waitFor({ state: 'visible' });
     assert.equal(await radarSelect.inputValue(), 'combinedScore');
+    assert.equal(await radarSelect.locator('option:checked').textContent(), '组合任务得分');
     await radar.locator('canvas').first().waitFor();
     if (width === 320) {
       await radarSelect.focus();
@@ -75,6 +76,7 @@ try {
       await radarSelect.selectOption('pelicanScore');
     }
     assert.equal(await radarSelect.inputValue(), 'pelicanScore');
+    assert.equal(await radarSelect.locator('option:checked').textContent(), '鹈鹕任务得分');
     await radar.getByText('前 12 / 共 46 条有效记录').waitFor();
     await radar.getByText('查看全部 46 条记录', { exact: true }).click();
     const radarRecord = radar.locator('article').filter({ has: page.getByText('gpt-6.2-sol', { exact: true }) })
