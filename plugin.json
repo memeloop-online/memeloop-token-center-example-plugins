@@ -1,6 +1,6 @@
 {
   "id": "mtc-health-intelligence",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "wit_version": "0.2.0",
   "wasm": "plugin.wasm",
   "capabilities": [

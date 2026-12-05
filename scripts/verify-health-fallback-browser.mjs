@@ -46,7 +46,7 @@ for (const endpoint of manifest.contributions.service_data) {
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
 try {
-  for (const width of [1280, 320]) {
+  for (const width of [1280, 390, 320]) {
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width, height: 900 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -59,6 +59,37 @@ try {
       await card.getByText(/来源更新时间:/).waitFor();
       assert.doesNotMatch(await card.innerText(), /1970|采集正常/);
     }
+    const healthCard = page.locator('section').filter({
+      has: page.getByRole('heading', { name: 'CDK 模型健康', exact: true }),
+    }).last();
+    for (const name of ['CDK 模型健康 图表指标', '选择探测提供方']) {
+      const select = healthCard.getByRole('combobox', { name, exact: true });
+      await select.waitFor();
+      const { input, icon, key } = await select.evaluate(element => {
+        if (element.localName !== 'select') return {};
+        const arrow = element.closest('.fui-Select')?.querySelector('.fui-Select__icon svg');
+        return {
+          input: element.getBoundingClientRect().toJSON(),
+          icon: arrow?.getBoundingClientRect().toJSON(),
+          key: element.selectedIndex < element.options.length - 1 ? 'ArrowDown' : 'ArrowUp',
+        };
+      });
+      assert.ok(input && icon?.width > 0 && icon.height > 0, name + ' has a native select and a visible Fluent arrow');
+      assert.ok(icon.left >= input.left && icon.right <= input.right &&
+        icon.top >= input.top && icon.bottom <= input.bottom, name + ' arrow stays inside the select');
+
+      await select.focus();
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await select.evaluate(element => element === document.activeElement), false);
+      await page.keyboard.press('Tab');
+      assert.equal(await select.evaluate(element => element === document.activeElement), true);
+      const before = await select.inputValue();
+      await page.keyboard.press(key);
+      const after = await select.inputValue();
+      assert.notEqual(after, before, name + ' changes with the arrow key');
+      console.log(JSON.stringify({ width, name, input, icon, key, before, after }));
+    }
+    await healthCard.screenshot({ path: 'health-published-snapshot-' + width + '-controls.png' });
     await page.getByText('查看全部 33 条记录', { exact: true }).click();
     await page.getByText('Synthetic model 32', { exact: true }).first().waitFor();
     await page.locator('canvas').first().waitFor();
@@ -70,4 +101,4 @@ try {
   await browser.close();
 }
 
-console.log(`Worker disabled: revision ${revision} served both manifest fallbacks; Chromium passed at 1280 px and 320 px.`);
+console.log(`Worker disabled: revision ${revision} served both manifest fallbacks; Chromium passed at 1280 px, 390 px, and 320 px.`);
