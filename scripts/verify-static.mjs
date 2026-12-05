@@ -12,7 +12,7 @@ const reviewedSchema = json('schemas-health-intelligence.json');
 const installerTrust = json('release/installer-trust.json');
 
 assert.equal(manifest.id, 'mtc-health-intelligence');
-assert.equal(manifest.version, '1.4.3');
+assert.equal(manifest.version, '1.5.0');
 assert.equal(json('package.json').version, manifest.version);
 assert.equal(json('package-lock.json').version, manifest.version);
 assert.equal(json('package-lock.json').packages[''].version, manifest.version);
@@ -80,7 +80,7 @@ assert.equal(installerTrust.cosign_version, 'v3.1.4');
 
 const sources = read('src/server/sources.ts');
 for (const expected of [
-  'https://codexradar.com/api/radar-insights',
+  'https://codexradar.com/data/codex-four-task-results.json',
   'https://deepswe.datacurve.ai/artifacts/v1.1/leaderboard-live.json',
   'https://cdk.aixhan.com/api/public/check-cx/dashboard',
 ]) assert(sources.includes(expected));

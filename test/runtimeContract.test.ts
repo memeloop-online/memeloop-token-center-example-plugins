@@ -5,9 +5,9 @@ import { SOURCE_SPECS } from '../src/server/sources.js';
 import { fixtureFetch, fixedNow } from './testUtils.js';
 
 const source: RuntimeSource = {
-  source: 'configured-radar', label: 'Configured radar', normalizer: 'codexradar_v1',
-  pageUrl: 'https://codexradar.com/', endpoint: 'https://codexradar.com/api/radar-insights',
-  robotsUrl: 'https://codexradar.com/robots.txt', dataPath: '/api/radar-insights',
+  source: 'configured-radar', label: 'Configured radar', normalizer: 'codexradar_four_v1',
+  pageUrl: 'https://codexradar.com/', endpoint: 'https://codexradar.com/data/codex-four-task-results.json',
+  robotsUrl: 'https://codexradar.com/robots.txt', dataPath: '/data/codex-four-task-results.json',
   maxObservationAgeSeconds: 86400,
 };
 const authority = { pluginId: 'mtc-health-intelligence', endpointId: 'health-intelligence',

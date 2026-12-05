@@ -357,7 +357,8 @@ export class SnapshotService {
       throw new Error('cacheTtlMs is outside the safe range');
     }
     for (const source of options.initialSnapshot?.sources ?? []) {
-      if (source.status === 'error') continue;
+      // An older publication can seed compatible records, never a replaced feed.
+      if (source.status === 'error' || source.endpoint !== this.sources.get(source.id)?.endpoint) continue;
       this.cache.set(source.id, {
         sourceUpdatedAt: source.sourceUpdatedAt,
         fetchedAt: source.fetchedAt,

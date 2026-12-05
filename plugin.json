@@ -1,6 +1,6 @@
 {
   "id": "mtc-health-intelligence",
-  "version": "1.4.3",
+  "version": "1.5.0",
   "wit_version": "0.2.0",
   "wasm": "plugin.wasm",
   "capabilities": [
@@ -157,7 +157,7 @@
               "id": "codexradar",
               "label": "Codex Radar 模型能力",
               "pageUrl": "https://codexradar.com/",
-              "endpoint": "https://codexradar.com/api/radar-insights",
+              "endpoint": "https://codexradar.com/data/codex-four-task-results.json",
               "status": "error",
               "fetchedAt": "1970-01-01T00:00:00.000Z",
               "sourceUpdatedAt": null,
@@ -207,11 +207,11 @@
                 "source": "codexradar",
                 "label": "Codex Radar 模型能力",
                 "pageUrl": "https://codexradar.com/",
-                "endpoint": "https://codexradar.com/api/radar-insights",
+                "endpoint": "https://codexradar.com/data/codex-four-task-results.json",
                 "robotsUrl": "https://codexradar.com/robots.txt",
-                "dataPath": "/api/radar-insights",
+                "dataPath": "/data/codex-four-task-results.json",
                 "maxObservationAgeSeconds": 604800,
-                "normalizer": "codexradar_v1"
+                "normalizer": "codexradar_four_v1"
               },
               {
                 "source": "deepswe",

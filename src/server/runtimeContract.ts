@@ -1,10 +1,10 @@
 import { FRONTIER_PAGE, FRONTIER_ROBOTS, normalizeFrontierPhysics } from './frontierPhysics.js';
 import { SnapshotService, type FetchLike } from './fetcher.js';
-import { createSourceRegistry, type SourceSpec } from './sources.js';
+import { CODEX_RADAR_ENDPOINT, createSourceRegistry, type SourceSpec } from './sources.js';
 import { normalizeCodexRadar, normalizeDeepSwe, normalizeAixHan } from './normalizers.js';
 
 const NORMALIZERS = Object.freeze({
-  codexradar_v1: normalizeCodexRadar,
+  codexradar_four_v1: normalizeCodexRadar,
   deepswe_v1: normalizeDeepSwe,
   aixhan_v1: normalizeAixHan,
   frontierphysics_v1: normalizeFrontierPhysics,
@@ -43,6 +43,11 @@ export function runtimeSources(config: RuntimeConfiguration, authority: RuntimeA
       throw new Error('health runtime source is outside the declared contract');
     }
     const { normalizer, ...definition } = source;
+    if (normalizer === 'codexradar_four_v1'
+      && (source.endpoint !== CODEX_RADAR_ENDPOINT || source.pageUrl !== 'https://codexradar.com/'
+        || source.robotsUrl !== 'https://codexradar.com/robots.txt')) {
+      throw new Error('Codex Radar requires its exact public result');
+    }
     if (normalizer === 'frontierphysics_v1') {
       if (source.source !== 'frontierphysics' || source.endpoint !== FRONTIER_PAGE
         || source.pageUrl !== FRONTIER_PAGE || source.robotsUrl !== FRONTIER_ROBOTS) {

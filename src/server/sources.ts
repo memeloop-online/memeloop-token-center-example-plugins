@@ -17,6 +17,8 @@ export interface SourceSpec extends FixedEndpoint {
   readonly maxObservationAgeSeconds: number;
 }
 
+export const CODEX_RADAR_ENDPOINT = 'https://codexradar.com/data/codex-four-task-results.json';
+
 const specs: Record<SourceId, SourceSpec> = {
   codexradar: {
     source: 'codexradar',
@@ -24,9 +26,9 @@ const specs: Record<SourceId, SourceSpec> = {
     maxObservationAgeSeconds: 7 * 86400,
     label: 'Codex Radar 模型能力',
     pageUrl: 'https://codexradar.com/',
-    endpoint: 'https://codexradar.com/api/radar-insights',
+    endpoint: CODEX_RADAR_ENDPOINT,
     robotsUrl: 'https://codexradar.com/robots.txt',
-    dataPath: '/api/radar-insights',
+    dataPath: '/data/codex-four-task-results.json',
   },
   deepswe: {
     source: 'deepswe',

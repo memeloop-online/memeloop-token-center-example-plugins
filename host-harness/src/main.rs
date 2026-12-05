@@ -1,4 +1,5 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
@@ -12,6 +13,8 @@ const EPOCH_TICK: Duration = Duration::from_millis(10);
 struct State {
     mode: &'static str, calls: usize, data_calls: usize, robots_gets: usize, robots: &'static str,
     limits: StoreLimits, deadline: Instant, host_failure: Option<(String, bool)>,
+    live_radar: Option<(Vec<u8>, Value)>,
+    live_radar_served: Option<(String, usize)>,
 }
 impl memeloop::token_center::host::Host for State {
     fn log(&mut self, _: String, _: String) {}
@@ -24,7 +27,7 @@ impl memeloop::token_center::host::Host for State {
         assert!(body.is_empty());
         let headers: Value = serde_json::from_str(&headers).unwrap();
         assert_eq!(headers.as_object().unwrap().len(), 2);
-        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.4.3 (public-readonly)");
+        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.5.0 (public-readonly)");
         let config: Value = serde_json::from_str(include_str!("../../component/sources.json")).unwrap();
         let source = config["sources"].as_array().unwrap().iter()
             .find(|s| s["endpoint"] == url || s["robotsUrl"] == url).expect("exact approved URL");
@@ -41,6 +44,14 @@ impl memeloop::token_center::host::Host for State {
         }
         if robots && method == "HEAD" && self.mode == "head_network" { return Err("private transport exception".into()); }
         if !robots && self.mode == "network" { return Err("private transport exception".into()); }
+        if !robots && source["source"] == "codexradar" && let Some((bytes, headers)) = &self.live_radar {
+            assert!(bytes.len() <= BODY_LIMIT, "unchanged host response body cap");
+            assert!(self.live_radar_served.is_none(), "live Radar response consumed once");
+            self.live_radar_served = Some((format!("{:x}", Sha256::digest(bytes)), bytes.len()));
+            return Ok(serde_json::to_vec(&json!({
+                "status": 200, "headers": headers, "body_base64": STANDARD.encode(bytes),
+            })).unwrap());
+        }
         let mut bytes = if robots { if self.mode == "robots_denied_one" && source["source"] == "codexradar" {b"User-agent: *\nDisallow: /\n".to_vec()} else {self.robots.as_bytes().to_vec()} }
             else { std::fs::read(format!("test/fixtures/{}.{}", source["source"].as_str().unwrap(), if frontier { "html" } else { "json" })).unwrap() };
         if !robots && self.mode == "mixed" && source["source"] == "aixhan" {
@@ -72,12 +83,20 @@ impl memeloop::token_center::host::Host for State {
             bytes = public_size_fixture(source["source"].as_str().unwrap(), bytes, self.mode == "near_cap");
         }
         if !robots && self.mode == "body_cap" && source["source"] == "codexradar" { return Err("plugin HTTP response exceeds its configured body limit".into()); }
-        if !robots && self.mode == "best_after_24" && source["source"] == "codexradar" {
+        if !robots && source["source"] == "codexradar" && matches!(self.mode,
+            "partial_duplicate" | "partial_protocol" | "partial_missing_score" | "partial_round" | "partial_configurations")
+        {
             let mut value: Value = serde_json::from_slice(&bytes).unwrap();
-            let mut row = value["comprehensive_points"][0].clone();
-            let mut points = vec![row.clone(); 30];
-            row["model"] = json!("last-best"); row["iq"] = json!(200);
-            points.push(row); value["comprehensive_points"] = json!(points);
+            match self.mode {
+                "partial_duplicate" => {
+                    let row = value["rows"][0].clone();
+                    value["rows"][1] = row;
+                },
+                "partial_protocol" => value["protocol"] = json!("unknown"),
+                "partial_missing_score" => value["rows"][0]["pelican"] = json!({}),
+                "partial_round" => value["graded"] = json!(183),
+                _ => value["configurations"] = json!(47),
+            }
             bytes = serde_json::to_vec(&value).unwrap();
         }
         if !robots && source["source"] == "codexradar" && self.mode == "partial_json" { bytes = b"not-json".to_vec(); }
@@ -99,7 +118,7 @@ impl memeloop::token_center::host::Host for State {
         let mut envelope = json!({"status": if self.mode == "http_failure" || (!robots && ((self.mode == "partial_0" && source["source"] == "codexradar") || (self.mode == "partial_1" && source["source"] == "deepswe") || (self.mode == "partial_2" && source["source"] == "aixhan"))) {503} else if method == "HEAD" && self.mode == "head_405" {405} else if method == "HEAD" && self.mode == "head_501" {501} else if method == "HEAD" && self.mode == "head_forbidden" {403} else if robots && self.mode == "robots_missing" {404} else if robots && self.mode == "robots_gone" {410} else {200},
             "headers":{"content-type":if (!robots && self.mode == "html") || (frontier && !robots) || (robots && self.mode == "robots_html_large") {"text/html"} else if robots {"text/plain"} else {"application/json"},
                 "content-length":if robots && self.mode == "robots_html_large" {916_003} else {content_length},
-                "date":"Mon, 07 Sep 2026 07:44:00 GMT"}, "body_base64":STANDARD.encode(bytes)});
+                "date":"Sat, 05 Dec 2026 11:42:00 GMT"}, "body_base64":STANDARD.encode(bytes)});
         if frontier && !robots && self.mode == "frontier_content" { envelope["headers"]["content-type"] = json!("application/json"); }
         if !robots && self.mode == "base64" { envelope["body_base64"] = json!("%%%invalid%%%"); }
         if !robots && (self.mode == "missing_date" || (self.mode == "partial_date" && source["source"] == "codexradar")) { envelope["headers"].as_object_mut().unwrap().remove("date"); }
@@ -164,7 +183,8 @@ fn execution(engine: &Engine, component: &Component, linker: &Linker<State>, mod
     -> wasmtime::Result<(Store<State>, ServiceDataPlugin)> {
     let limits = StoreLimitsBuilder::new().memory_size(MEMORY).table_elements(100_000)
         .instances(8).tables(2).memories(2).build();
-    let mut store = Store::new(engine, State { mode, calls: 0, data_calls: 0, robots_gets: 0, robots, limits, deadline: Instant::now() + TIMEOUT, host_failure: None });
+    let mut store = Store::new(engine, State { mode, calls: 0, data_calls: 0, robots_gets: 0, robots, limits, deadline: Instant::now() + TIMEOUT, host_failure: None,
+        live_radar: None, live_radar_served: None });
     store.limiter(|s| &mut s.limits);
     store.set_fuel(FUEL)?;
     store.set_epoch_deadline(TIMEOUT.as_millis().div_ceil(EPOCH_TICK.as_millis()) as u64);
@@ -182,6 +202,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ServiceDataPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
 
     let allow = "User-agent: *\nAllow: /\n";
+    if let Some(directory) = std::env::args_os().nth(1) {
+        let directory = std::path::PathBuf::from(directory);
+        let mut input = std::fs::File::open(directory.join("response.json"))?;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(&mut input, BODY_LIMIT as u64 + 1), &mut bytes)?;
+        assert!(!bytes.is_empty() && bytes.len() <= BODY_LIMIT);
+        let headers: Value = serde_json::from_slice(&std::fs::read(directory.join("headers.json"))?)?;
+        let manifest: Value = serde_json::from_str(include_str!("../../plugin.json"))?;
+        let config = manifest["contributions"]["service_data"][0]["component_adapter"]["config"].to_string();
+        let (mut store, bindings) = execution(&engine, &component, &linker, "live_radar", allow)?;
+        store.data_mut().live_radar = Some((bytes, headers));
+        let guest = bindings.memeloop_token_center_service_data_v1();
+        let collected = guest.call_collect(&mut store, "health-three-source-v1", &config)?.expect("live response collect");
+        let collect_fuel = FUEL - store.get_fuel()?;
+        let normalized = guest.call_normalize(&mut store, "health-snapshot-v1", &config, &collected)?.expect("live response normalize");
+        assert!(Instant::now() < store.data().deadline);
+        assert!(collected.len() <= BODY_LIMIT && normalized.len() <= BODY_LIMIT);
+        let snapshot: Value = serde_json::from_str(&normalized)?;
+        let source = &snapshot["sources"][0];
+        assert_eq!(source["id"], "codexradar");
+        assert_eq!(source["status"], "ok");
+        assert!(!source["rows"].as_array().unwrap().is_empty());
+        let (hash, size) = store.data().live_radar_served.as_ref().expect("guest received genuine response bytes");
+        std::fs::write(directory.join("guest.json"), serde_json::to_vec(&json!({
+            "source":source, "responseSha256":hash, "responseBytes":size,
+            "limits":{"fuel":FUEL,"collectFuel":collect_fuel,"totalFuel":FUEL-store.get_fuel()?,
+                "bodyBytes":BODY_LIMIT,"memoryBytes":MEMORY,"timeoutMillis":TIMEOUT.as_millis()},
+        }))?)?;
+        return Ok(());
+    }
     let mut fuel_used = 0;
     let mut measurements = Vec::new();
     let mut snapshots = Vec::new();
@@ -190,7 +240,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = &endpoints[0]["component_adapter"]["config"].to_string();
     let frontier_input = &endpoints[1]["component_adapter"]["config"].to_string();
     assert_eq!(manifest["contributions"]["service_data"][0]["timeout_millis"], TIMEOUT.as_millis() as u64);
-    for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "best_after_24", "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "robots_denied_one", "body_cap"] {
+    for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "partial_duplicate", "partial_protocol", "partial_missing_score", "partial_round", "partial_configurations", "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "robots_denied_one", "body_cap"] {
         println!("bounded component scenario: {mode}");
         let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
         let guest = bindings.memeloop_token_center_service_data_v1();
@@ -218,11 +268,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if i == failed {
                     assert_eq!(source["fetchedAt"], ""); assert!(source["sourceUpdatedAt"].is_null());
                     assert!(source["rows"].as_array().unwrap().is_empty());
-                    assert_eq!(source["error"], if mode == "robots_denied_one" {"robots_denied"} else if mode == "body_cap" {"body_limit"} else if mode == "partial_json" {"invalid_json"} else if mode == "partial_shape" {"invalid_payload"} else if mode == "partial_date" {"missing_source_date"} else {"http_status"});
+                    assert_eq!(source["error"], if mode == "robots_denied_one" {"robots_denied"} else if mode == "body_cap" {"body_limit"} else if mode == "partial_json" {"invalid_json"} else if mode == "partial_date" {"missing_source_date"} else if matches!(mode, "partial_0" | "partial_1" | "partial_2") {"http_status"} else {"invalid_payload"});
                 } else { assert!(!source["rows"].as_array().unwrap().is_empty()); }
             }
         }
-        if mode == "best_after_24" { assert_eq!(snapshot["sources"][0]["rows"][0]["model"], "last-best"); }
         if mode == "public_sizes" {
             assert!(snapshot["sources"].as_array().unwrap().iter().all(|source| source["status"] == "ok"));
             let health = &snapshot["sources"][2];
@@ -230,6 +279,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert!(health["rows"].as_array().unwrap().iter().all(|row| row["sample5At"].is_string()));
         }
         if mode == "fixture" {
+            let radar = &snapshot["sources"][0];
+            assert_eq!(radar["sourceUpdatedAt"], "2026-12-05T11:37:57.132Z");
+            let rows = radar["rows"].as_array().unwrap();
+            assert_eq!(rows.len(), 46);
+            let row = rows.iter().find(|r| r["model"] == "gpt-6.2-sol" && r["effort"] == "low").unwrap();
+            assert_eq!(row["combinedScore"].as_f64(), Some(69.0));
+            assert_eq!(row["pelicanScore"].as_f64(), Some(80.0));
+            assert_eq!(row["scoreSnapshotAt"], "2026-12-05T11:38:06.252Z");
             fuel_used = FUEL - store.get_fuel()?;
             std::fs::write("component-snapshot.json", normalized)?;
         }

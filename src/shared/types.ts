@@ -23,10 +23,13 @@ export interface CodexRadarRow extends SourceRow {
   key: string;
   model: string;
   effort: string;
-  iq: number;
-  softwareIq: number | null;
-  visualIq: number | null;
-  samples: number | null;
+  combinedScore: number;
+  pelicanScore: number;
+  roundId: string;
+  protocol: string;
+  authorStartedAt: string;
+  authorCompletedAt: string;
+  scoreSnapshotAt: string;
 }
 
 export interface DeepSweRow extends SourceRow {

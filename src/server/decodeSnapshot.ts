@@ -1,9 +1,11 @@
+import { normalizeCodexRadar, CODEX_RADAR_SCHEMA } from './normalizers.js';
+import { CODEX_RADAR_ENDPOINT } from './sources.js';
 import type {
   AixHanRow,
-  CodexRadarRow,
   DeepSweRow,
   HealthIntelligenceSnapshot,
   SourceId,
+  SourceMeta,
   SourceSnapshot,
 } from '../shared/types.js';
 import { isSourceId, type SourceRow } from '../shared/types.js';
@@ -49,7 +51,7 @@ function date(value: unknown): value is string {
   return text(value, 80) && !Number.isNaN(Date.parse(value));
 }
 
-function sourceMeta(value: Record<string, unknown>, id: SourceId): boolean {
+function sourceMeta(value: Record<string, unknown>, id: SourceId): value is Record<string, unknown> & SourceMeta {
   return value.id === id
     && text(value.label, 120)
     && publicUrl(value.pageUrl)
@@ -71,14 +73,21 @@ function publicUrl(value: unknown): boolean {
   } catch { return false; }
 }
 
-function codexRadarRow(value: unknown): CodexRadarRow | null {
-  const row = record(value);
-  if (!row || !text(row.key, 180) || !text(row.model) || !text(row.effort)
-    || !boundedNumber(row.iq, 0, 200)
-    || !nullableNumber(row.softwareIq, -1000, 1000)
-    || !nullableNumber(row.visualIq, -1000, 1000)
-    || (row.samples !== null && (!number(row.samples) || !Number.isInteger(row.samples) || !boundedNumber(row.samples, 0, 1_000_000_000)))) return null;
-  return row as unknown as CodexRadarRow;
+function validRadarRows(rows: SourceRow[], updated: unknown): boolean {
+  const first = rows[0];
+  if (!first || updated !== first.authorCompletedAt) return false;
+  try {
+    const { rows: canonical } = normalizeCodexRadar({
+      schema: CODEX_RADAR_SCHEMA, protocol: first.protocol, publication_status: 'complete', all_graded: true,
+      expected: rows.length, graded: rows.length, configurations: rows.length, round_id: first.roundId,
+      author_test_interval: { started_at: first.authorStartedAt, completed_at: first.authorCompletedAt },
+      score_snapshot_at: first.scoreSnapshotAt,
+      rows: rows.map(row => ({ model: row.model, effort: row.effort,
+        combined: { score: row.combinedScore }, pelican: { score: row.pelicanScore } })),
+    });
+    return rows.every((row, i) => Object.keys(row).length === Object.keys(canonical[i]!).length
+      && Object.entries(canonical[i]!).every(([field, value]) => row[field] === value));
+  } catch { return false; }
 }
 
 function deepSweRow(value: unknown): DeepSweRow | null {
@@ -117,7 +126,7 @@ function frontierPhysicsRow(value: unknown): SourceRow | null {
 }
 
 const rowDecoders: Record<string, (value: unknown) => SourceRow | null> = {
-  codexradar: codexRadarRow, deepswe: deepSweRow, aixhan: aixHanRow, frontierphysics: frontierPhysicsRow,
+  deepswe: deepSweRow, aixhan: aixHanRow, frontierphysics: frontierPhysicsRow,
 };
 
 function source(value: unknown): SourceSnapshot | null {
@@ -125,9 +134,19 @@ function source(value: unknown): SourceSnapshot | null {
   if (!candidate || typeof candidate.id !== 'string' || !isSourceId(candidate.id)
     || !sourceMeta(candidate, candidate.id) || !Array.isArray(candidate.rows) || candidate.rows.length > maxSourceRows(candidate.id)) return null;
   const id = candidate.id;
+  // Keep other public records from an earlier Pages snapshot. Retire only
+  // the incompatible Radar source and never seed the new endpoint with IQ.
+  if (id === 'codexradar' && candidate.endpoint === 'https://codexradar.com/api/radar-insights') {
+    return { ...candidate, id, endpoint: CODEX_RADAR_ENDPOINT, status: 'error',
+      sourceUpdatedAt: null, rows: [], error: 'previous Codex Radar format retired' };
+  }
+
   const decode = Object.hasOwn(rowDecoders, id) ? rowDecoders[id]! : scalarRow;
   const rows = candidate.rows.map((row) => scalarRow(row) && decode(row));
   if (rows.some((row) => row === null)) return null;
+  if (id === 'codexradar' && (candidate.endpoint !== CODEX_RADAR_ENDPOINT
+    || (candidate.status === 'error' ? rows.length !== 0 || candidate.sourceUpdatedAt !== null
+      : !validRadarRows(rows as SourceRow[], candidate.sourceUpdatedAt)))) return null;
   if (id === 'frontierphysics' && candidate.status === 'error'
     && (candidate.sourceUpdatedAt !== null || rows.length !== 0)) return null;
   if (id === 'frontierphysics' && candidate.status !== 'error') {

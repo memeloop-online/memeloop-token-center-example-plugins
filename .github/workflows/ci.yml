@@ -48,6 +48,19 @@ jobs:
           cargo run --locked --release -p health-componentize
           cargo run --locked --release -p health-host-harness --bin health-host-harness
           node scripts/verify-component.mjs
+      - name: Prove live Codex Radar response parity at this commit
+        run: |
+          radar_proof_dir=$(mktemp -d "$RUNNER_TEMP/radar-proof.XXXXXX")
+          trap 'rm -rf "$radar_proof_dir"' EXIT
+          node scripts/prove-radar-live.mjs fetch "$radar_proof_dir"
+          cargo run --locked --release -p health-host-harness --bin health-host-harness -- "$radar_proof_dir"
+          node scripts/prove-radar-live.mjs compare "$radar_proof_dir"
+      - name: Upload live Codex Radar proof
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4
+        with:
+          name: codexradar-live-proof-${{ github.sha }}
+          path: codexradar-live-evidence.json
+          if-no-files-found: error
       - name: Check out the current MTC host contract
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

@@ -1,34 +1,477 @@
 {
-  "schema": 1,
-  "generated_at": "2026-09-07T07:41:03+00:00",
-  "source_updated_at": {
-    "software": "2026-09-07T06:58:38+00:00",
-    "visual": "2026-09-06T23:20:00+00:00"
+  "schema": "codex-four-task-results/1",
+  "protocol": "codex-four-weighted-150-v2",
+  "round_id": "codex-four-repeat-oauth-20261205",
+  "expected": 184,
+  "graded": 184,
+  "configurations": 46,
+  "all_graded": true,
+  "publication_status": "complete",
+  "score_snapshot_at": "2026-12-05T11:38:06.252100+00:00",
+  "author_test_interval": {
+    "started_at": "2026-12-05T05:59:43.138590+00:00",
+    "completed_at": "2026-12-05T11:37:57.132025+00:00"
   },
-  "comprehensive_points": [
+  "rows": [
+    {
+      "model": "gpt-6.2-sol",
+      "effort": "low",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 80
+      }
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "combined": {
+        "score": 76
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "effort": "xhigh",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 93.5
+      }
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "effort": "max",
+      "combined": {
+        "score": 79
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "effort": "low",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 89
+      }
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "effort": "medium",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 93
+      }
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "effort": "high",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 94.5
+      }
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "effort": "xhigh",
+      "combined": {
+        "score": 79
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "effort": "max",
+      "combined": {
+        "score": 79
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.2-astra",
+      "effort": "ultra",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "effort": "low",
+      "combined": {
+        "score": 59
+      },
+      "pelican": {
+        "score": 73
+      }
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "effort": "medium",
+      "combined": {
+        "score": 60.5
+      },
+      "pelican": {
+        "score": 69.5
+      }
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "effort": "high",
+      "combined": {
+        "score": 59
+      },
+      "pelican": {
+        "score": 62.5
+      }
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "effort": "xhigh",
+      "combined": {
+        "score": 59
+      },
+      "pelican": {
+        "score": 76
+      }
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "effort": "max",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "effort": "ultra",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 83.5
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "effort": "low",
+      "combined": {
+        "score": 59
+      },
+      "pelican": {
+        "score": 83
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "effort": "medium",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 98
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "effort": "high",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 96
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "effort": "xhigh",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "effort": "max",
+      "combined": {
+        "score": 79
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6.1-sol",
+      "effort": "ultra",
+      "combined": {
+        "score": 79
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6-astra",
+      "effort": "low",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 61.5
+      }
+    },
     {
       "model": "gpt-6-astra",
       "effort": "medium",
-      "iq": 111.0,
-      "software_iq": 106.19,
-      "visual_iq": 141.19,
-      "samples": 131
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 87.5
+      }
     },
     {
-      "model": "gpt-5.6-sol",
+      "model": "gpt-6-astra",
+      "effort": "high",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 100
+      }
+    },
+    {
+      "model": "gpt-6-astra",
+      "effort": "xhigh",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 98
+      }
+    },
+    {
+      "model": "gpt-6-astra",
       "effort": "max",
-      "iq": 105.76,
-      "software_iq": 106.7,
-      "visual_iq": 102.11,
-      "samples": 422
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 97
+      }
+    },
+    {
+      "model": "gpt-6-astra",
+      "effort": "ultra",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 97.5
+      }
+    },
+    {
+      "model": "gpt-6-sol",
+      "effort": "low",
+      "combined": {
+        "score": 59
+      },
+      "pelican": {
+        "score": 69
+      }
+    },
+    {
+      "model": "gpt-6-sol",
+      "effort": "medium",
+      "combined": {
+        "score": 65
+      },
+      "pelican": {
+        "score": 79
+      }
+    },
+    {
+      "model": "gpt-6-sol",
+      "effort": "high",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 88.5
+      }
+    },
+    {
+      "model": "gpt-6-sol",
+      "effort": "xhigh",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 94.5
+      }
+    },
+    {
+      "model": "gpt-6-sol",
+      "effort": "max",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 97
+      }
+    },
+    {
+      "model": "gpt-6-sol",
+      "effort": "ultra",
+      "combined": {
+        "score": 69
+      },
+      "pelican": {
+        "score": 99
+      }
+    },
+    {
+      "model": "gpt-6-luna",
+      "effort": "low",
+      "combined": {
+        "score": 47.5
+      },
+      "pelican": {
+        "score": 44
+      }
+    },
+    {
+      "model": "gpt-6-luna",
+      "effort": "medium",
+      "combined": {
+        "score": 45
+      },
+      "pelican": {
+        "score": 53
+      }
+    },
+    {
+      "model": "gpt-6-luna",
+      "effort": "high",
+      "combined": {
+        "score": 50
+      },
+      "pelican": {
+        "score": 53.5
+      }
+    },
+    {
+      "model": "gpt-6-luna",
+      "effort": "xhigh",
+      "combined": {
+        "score": 66
+      },
+      "pelican": {
+        "score": 69.5
+      }
+    },
+    {
+      "model": "gpt-6-luna",
+      "effort": "max",
+      "combined": {
+        "score": 62.5
+      },
+      "pelican": {
+        "score": 69
+      }
     },
     {
       "model": "gpt-5.6-luna",
       "effort": "low",
-      "iq": 19.37,
-      "software_iq": 8.04,
-      "visual_iq": 63.67,
-      "samples": 422
+      "combined": {
+        "score": 40.5
+      },
+      "pelican": {
+        "score": 49.5
+      }
+    },
+    {
+      "model": "gpt-5.6-luna",
+      "effort": "medium",
+      "combined": {
+        "score": 44.5
+      },
+      "pelican": {
+        "score": 46
+      }
+    },
+    {
+      "model": "gpt-5.6-luna",
+      "effort": "high",
+      "combined": {
+        "score": 53.5
+      },
+      "pelican": {
+        "score": 42.5
+      }
+    },
+    {
+      "model": "gpt-5.6-luna",
+      "effort": "xhigh",
+      "combined": {
+        "score": 46.5
+      },
+      "pelican": {
+        "score": 55
+      }
+    },
+    {
+      "model": "gpt-5.6-luna",
+      "effort": "max",
+      "combined": {
+        "score": 57.5
+      },
+      "pelican": {
+        "score": 43
+      }
     }
   ]
 }

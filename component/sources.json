@@ -4,11 +4,11 @@
       "source": "codexradar",
       "label": "Codex Radar 模型能力",
       "pageUrl": "https://codexradar.com/",
-      "endpoint": "https://codexradar.com/api/radar-insights",
+      "endpoint": "https://codexradar.com/data/codex-four-task-results.json",
       "robotsUrl": "https://codexradar.com/robots.txt",
-      "dataPath": "/api/radar-insights",
+      "dataPath": "/data/codex-four-task-results.json",
       "maxObservationAgeSeconds": 604800,
-      "normalizer": "codexradar_v1"
+      "normalizer": "codexradar_four_v1"
     },
     {
       "source": "deepswe",

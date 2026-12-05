@@ -53,7 +53,7 @@ jobs:
           cargo run --locked --release -p health-host-harness --bin health-host-harness
           node scripts/verify-component.mjs
       - name: Collect the release API snapshot using the built collector
-        run: npm run snapshot
+        run: npm run snapshot -- --signed-release
       - name: Resolve reviewed installer trust
         run: |
           node scripts/verify-static.mjs
