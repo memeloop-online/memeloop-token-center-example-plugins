@@ -202,7 +202,7 @@ fn host_failure(error: String) -> &'static str {
 }
 fn request(url: &str, robots: bool, html: bool, attempts: &mut u32) -> Result<(Vec<u8>, Option<String>), String> {
     let headers = json!({"accept":if robots {"text/plain"} else if html {"text/html"} else {"application/json"},
-        "user-agent":"mtc-health-intelligence/1.4.1 (public-readonly)"}).to_string();
+        "user-agent":"mtc-health-intelligence/1.4.2 (public-readonly)"}).to_string();
     if robots {
         // Metadata-only preflight avoids downloading HTML app shells as robots text.
         // Unsupported HEAD falls back to the same bounded GET rules below.
