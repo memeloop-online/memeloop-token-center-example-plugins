@@ -1,5 +1,5 @@
 const PLUGIN_ID = 'mtc-health-intelligence';
-const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1', '1.4.2'];
+const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1', '1.4.2', '1.4.3'];
 const COMPONENT_ID = 'health-intelligence';
 const ENDPOINT_ID = 'health-intelligence';
 const FRONTIER_ENDPOINT = 'frontierphysics';
@@ -301,7 +301,9 @@ export function activateOperatorUi(host) {
     },
     section: { display: 'grid', gap: tokens.spacingVerticalS, minWidth: 0 },
     metricControl: { display: 'grid', gap: tokens.spacingVerticalXXS, justifyItems: 'start', minWidth: 0 },
-    metricLabel: { '@container (max-width: 480px)': { width: '100%' } },
+    metricLabel: {
+      '@container (max-width: 480px)': { display: 'grid', gap: tokens.spacingVerticalXXS, width: '100%' },
+    },
     header: {
       display: 'flex',
       alignItems: 'center',
@@ -353,8 +355,7 @@ export function activateOperatorUi(host) {
     values: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: tokens.spacingHorizontalS, margin: 0 },
     value: { margin: 0, overflowWrap: 'anywhere' },
     chart: { width: '100%', minWidth: 0 },
-    select: { maxWidth: '100%', minWidth: 0, padding: '8px', color: tokens.colorNeutralForeground1, backgroundColor: tokens.colorNeutralBackground1,
-      '@container (max-width: 480px)': { display: 'block', width: '100%', marginBlockStart: tokens.spacingVerticalXXS } },
+    select: { maxWidth: '100%', minWidth: 0, color: tokens.colorNeutralForeground1, backgroundColor: tokens.colorNeutralBackground1 },
 
     center: {
       display: 'flex',
