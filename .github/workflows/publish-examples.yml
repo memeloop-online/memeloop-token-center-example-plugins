@@ -175,11 +175,11 @@ jobs:
       - name: Require checked-in policy binary to match the CI build
         run: cmp examples/plugins/policy-rewrite/plugin.wasm "$RUNNER_TEMP/example-components/policy-rewrite.wasm"
       - name: Assemble the fixed packages
+        env:
+          MTC_EXAMPLE_MODEL_GUARD_PACKAGE: ${{ runner.temp }}/model-guard-fixture
         run: |
           node scripts/example-publication.mjs assemble
-          mkdir -p "$RUNNER_TEMP/model-guard-fixture"
-          cp plugin-sources/model-guard/plugin.json "$RUNNER_TEMP/model-guard-fixture/plugin.json"
-          cp "$RUNNER_TEMP/example-components/model-guard.wasm" "$RUNNER_TEMP/model-guard-fixture/plugin.wasm"
+          node scripts/example-publication.mjs prepare-model-guard-fixture
       - name: Verify provider schemas and policy behavior in the actual host
         working-directory: ${{ runner.temp }}/example-publication-host
         env:
@@ -189,8 +189,14 @@ jobs:
         run: |
           cp "$GITHUB_WORKSPACE/scripts/example-publication-host.rs" tests/example_publication.rs
           cargo test --locked --all-features --test example_publication
-      - name: Detect native provider support in the official host revision
+      - name: Detect declared plugin contracts in the official host revision
         run: node scripts/example-publication.mjs detect-host-contracts
+      - name: Load the exact context-only model guard through the official host
+        if: env.POST_AUTH_CONTEXT_ONLY_READY == 'true'
+        working-directory: ${{ runner.temp }}/example-publication-host
+        env:
+          MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
+        run: cargo test --locked --all-features --test example_publication context_only_model_guard_loads_in_official_host -- --ignored --exact
       - name: Load metadata-only providers through that official host
         if: env.NATIVE_PROVIDER_CONTRACTS_READY == 'true'
         working-directory: ${{ runner.temp }}/example-publication-host
@@ -201,7 +207,7 @@ jobs:
         working-directory: ${{ runner.temp }}/example-publication-host
         env:
           MTC_SOONEST_RESET_PACKAGE: ${{ github.workspace }}/dist/examples/packages/mtc-soonest-reset
-          MTC_MODEL_GUARD_PACKAGE: ${{ github.workspace }}/dist/examples/packages/mtc-model-guard
+          MTC_MODEL_GUARD_PACKAGE: ${{ runner.temp }}/model-guard-fixture
           MTC_PREFERRED_ACCOUNT_PACKAGE: ${{ github.workspace }}/dist/examples/packages/mtc-preferred-account
           MTC_TEST_POSTGRES_URL: postgres://token_center:token_center@127.0.0.1:5432/quota_contract
         run: |
@@ -231,7 +237,7 @@ jobs:
           retention-days: 90
 
   compatible-host-contract:
-    name: exact policy + guard on the official compatible host
+    name: policy and guard behavior on the official compatible host
     permissions:
       contents: read
       actions: read
@@ -283,17 +289,16 @@ jobs:
         env:
           MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
           MTC_EXAMPLE_MODEL_GUARD_PACKAGE: ${{ runner.temp }}/compatible-model-guard
+          EXAMPLE_HOST_DIRECTORY: ${{ runner.temp }}/compatible-publication-host
           MTC_EXAMPLE_PRE_GROWTH_POLICY_COMPONENT: ${{ github.workspace }}/.compat-components/policy-rewrite-before-growth.wasm
         run: |
           test "$(git -C .compatible-host rev-parse HEAD)" = "$HOST_SOURCE_REVISION"
           test "$(git -C .compatible-host/.plugin-examples rev-parse HEAD)" = "$HOST_FIXTURE_REVISION"
           cmp plugin-sources/soonest-reset/wit/deps/token-center/token-center.wit .compatible-host/wit/token-center.wit
-          mkdir -p "$MTC_EXAMPLE_MODEL_GUARD_PACKAGE"
-          cp plugin-sources/model-guard/plugin.json "$MTC_EXAMPLE_MODEL_GUARD_PACKAGE/plugin.json"
-          cp .compat-components/model-guard.wasm "$MTC_EXAMPLE_MODEL_GUARD_PACKAGE/plugin.wasm"
           cp scripts/example-publication-host.rs .compatible-host/tests/example_publication.rs
-          mv .compatible-host "$RUNNER_TEMP/compatible-publication-host"
-          cd "$RUNNER_TEMP/compatible-publication-host"
+          mv .compatible-host "$EXAMPLE_HOST_DIRECTORY"
+          node scripts/example-publication.mjs prepare-model-guard-fixture
+          cd "$EXAMPLE_HOST_DIRECTORY"
           cargo test --locked --all-features --test example_publication
 
   publish:
