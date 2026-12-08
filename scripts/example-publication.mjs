@@ -27,6 +27,18 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-google-antigravity',
     files: ['plugin.json', 'image-wire.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'],
   },
+  'codex-provider': {
+    id: 'codex-provider', directory: 'plugin-sources/codex-provider',
+    source: 'ghcr.io/memeloop-online/mtc-codex-provider',
+    files: ['plugin.json', 'README.md', 'LICENSE'],
+    metadataContract: 'managed_oauth_refresh',
+  },
+  'kimi-provider': {
+    id: 'kimi-provider', directory: 'plugin-sources/kimi-provider',
+    source: 'ghcr.io/memeloop-online/mtc-kimi-provider',
+    files: ['plugin.json', 'README.md', 'LICENSE'],
+    metadataContract: 'provider_forward',
+  },
   'policy-rewrite': {
     id: 'example-policy-rewrite', directory: 'examples/plugins/policy-rewrite',
     source: 'ghcr.io/memeloop-online/mtc-example-policy-rewrite',
@@ -79,6 +91,29 @@ function environment(values) {
   appendFileSync(process.env.GITHUB_ENV, Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(''));
 }
 
+function nativeProviderContractsReady(hostDirectory) {
+  const revision = execFileSync('git', ['-C', hostDirectory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  assert.equal(revision, trust.host_source_revision);
+  const contributions = json(join(hostDirectory, 'schemas/plugin-manifest.schema.json')).properties.contributions.properties;
+  return contributions.managed_oauth_refresh?.items?.properties?.api_version?.const === 'managed-oauth-refresh-v1'
+    && contributions.provider_forward?.properties?.api_version?.const === 'provider-forward-v1';
+}
+
+function detectHostContracts() {
+  requireTrust();
+  const hostDirectory = join(process.env.RUNNER_TEMP, 'example-publication-host');
+  environment({ NATIVE_PROVIDER_CONTRACTS_READY: nativeProviderContractsReady(hostDirectory) });
+}
+
+const metadataAcceptance = 'native_provider_metadata_loads_in_official_host';
+
+function requireMetadataAcceptance(item, evidence) {
+  if (!item.metadataContract) return;
+  assert.equal(evidence.source_revision, sourceRevision());
+  assert.equal(evidence.host_source_revision, trust.host_source_revision);
+  assert.deepEqual(evidence.host_acceptance, [metadataAcceptance]);
+}
+
 function sourceRevision() {
   assert.match(process.env.GITHUB_SHA ?? '', /^[0-9a-f]{40}$/);
   return process.env.GITHUB_SHA;
@@ -110,6 +145,19 @@ function validateManifest(item, manifest) {
     for (const key of ['route', 'category', 'target_route']) assert.equal(manifest.contributions.operator_ui[0][key], undefined);
     assert.equal(manifest.contributions.group_routing.version, 'group-routing-v1');
     assert.equal(manifest.contributions.group_routing.health_policy, 'native');
+  } else if (item.metadataContract) {
+    assert.equal(manifest.wasm, null);
+    assert.deepEqual(manifest.capabilities ?? [], []);
+    assert.deepEqual(Object.keys(manifest.contributions), [item.metadataContract]);
+    const selected = manifest.contributions[item.metadataContract];
+    if (item.metadataContract === 'managed_oauth_refresh') {
+      assert(Array.isArray(selected) && selected.length === 1);
+      assert.equal(selected[0].provider_id, 'openai-codex');
+      assert.equal(selected[0].api_version, 'managed-oauth-refresh-v1');
+    } else {
+      assert.equal(selected.provider_id, 'kimi-oauth');
+      assert.equal(selected.api_version, 'provider-forward-v1');
+    }
   } else if (item.id === 'google-antigravity') {
     assert.equal(manifest.wasm, null);
     assert.deepEqual(manifest.capabilities, []);
@@ -243,25 +291,33 @@ function candidate() {
 function review() {
   requireTrust();
   const revision = sourceRevision();
-  const hostRevision = execFileSync('git', ['-C', join(process.env.RUNNER_TEMP, 'example-publication-host'), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  assert.equal(hostRevision, trust.host_source_revision);
+  const hostDirectory = join(process.env.RUNNER_TEMP, 'example-publication-host');
+  const metadataReady = nativeProviderContractsReady(hostDirectory);
+  assert.equal(String(metadataReady), process.env.NATIVE_PROVIDER_CONTRACTS_READY);
+  const hostRevision = trust.host_source_revision;
   mkdirSync(join(dist, 'review'), { recursive: true });
   mkdirSync(join(dist, 'archives'), { recursive: true });
   const checksums = [];
+  const eligible = [];
   for (const [name, item] of Object.entries(packages)) {
     const directory = join(dist, 'packages', item.id);
     const manifest = json(join(directory, 'plugin.json'));
     validateManifest(item, manifest);
     const files = packageHashes(item, directory);
+    if (!item.metadataContract || metadataReady) eligible.push(name);
     const evidence = {
       format_version: 1, package: name, plugin_id: item.id, version: manifest.version,
       source_revision: revision, intended_oci_source: item.source, files,
       host_source_revision: hostRevision, host_verification_run: trust.verification_run,
       host_reference: trust.host_reference,
-      host_acceptance: name === 'soonest-reset'
-        ? ['first_party_soonest_reset', 'soonest_reset_real_gateway']
-        : ['example_publication'],
-      acceptance_scope: 'Real MTC host/component contract fixture; no live supplier login, quota fetch or paid inference.',
+      host_acceptance: item.metadataContract
+        ? metadataReady ? [metadataAcceptance] : []
+        : name === 'soonest-reset'
+          ? ['first_party_soonest_reset', 'soonest_reset_real_gateway']
+          : ['example_publication'],
+      acceptance_scope: item.metadataContract && !metadataReady
+        ? 'Unsigned package assembly only; the pinned official host does not yet support both native provider contracts.'
+        : 'Real MTC host/component contract fixture; no live supplier login, quota fetch or paid inference.',
       signed: false,
     };
     writeJson(join(dist, 'review', `${item.id}.json`), evidence);
@@ -270,6 +326,8 @@ function review() {
     checksums.push(`${hash(readFileSync(join(dist, 'archives', archive))).slice(7)}  ${archive}`);
   }
   writeFileSync(join(dist, 'archives/SHA256SUMS'), `${checksums.join('\n')}\n`);
+  assert(process.env.GITHUB_OUTPUT, 'GitHub output file is required');
+  appendFileSync(process.env.GITHUB_OUTPUT, `publication_packages=${JSON.stringify(eligible)}\n`);
 }
 
 function select() {
@@ -280,6 +338,7 @@ function select() {
   assert.equal(evidence.plugin_id, item.id);
   assert.equal(evidence.intended_oci_source, item.source);
   assert.equal(evidence.host_source_revision, trust.host_source_revision);
+  requireMetadataAcceptance(item, evidence);
   assert.deepEqual(evidence.files, packageHashes(item, directory));
   validateManifest(item, json(join(directory, 'plugin.json')));
   const destination = join(process.env.RUNNER_TEMP, 'plugin-package');
@@ -297,6 +356,7 @@ function push() {
   assert.equal(process.env.GITHUB_REPOSITORY, repository);
   assert.equal(process.env.GITHUB_EVENT_NAME, 'workflow_dispatch');
   assert.equal(process.env.GITHUB_REF, 'refs/heads/master');
+  requireMetadataAcceptance(item, json(join(process.env.RUNNER_TEMP, 'plugin-build.json')));
   const args = ['push', `${item.source}:sha-${sourceRevision()}-run-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`,
     '--artifact-type', artifactType, '--config', `config.json:${configType}`,
     '--annotation', `org.opencontainers.image.source=https://github.com/${repository}`,
@@ -332,6 +392,13 @@ function release() {
   const build = json(join(root, 'plugin-build.json'));
   assert.equal(build.source_revision, sourceRevision());
   assert.equal(build.host_source_revision, trust.host_source_revision);
+  requireMetadataAcceptance(item, build);
+  if (item.metadataContract) {
+    assert.deepEqual(
+      readdirSync(join(root, 'plugin-install', item.id)).sort(),
+      [...item.files, '.mtc-oci-install.json'].sort(),
+    );
+  }
   const manifest = json(join(root, 'plugin-package/plugin.json'));
   validateManifest(item, manifest);
   const files = item.files.map(name => {
@@ -368,6 +435,6 @@ function release() {
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Signed ${item.id}\n\nReference: \`${item.source}@${digest}\`\n\nIdentity: \`${identity}\`\n\nIssuer: \`${issuer}\`\n\nOfficial installer clean installation and pinned host fixtures passed. Live provider authorization and inference remain separate operator acceptance.\n`);
 }
 
-const commands = { resolve: resolveTrust, 'verify-pins': verifyPins, candidate, assemble, review, select, push, release };
+const commands = { resolve: resolveTrust, 'verify-pins': verifyPins, 'detect-host-contracts': detectHostContracts, candidate, assemble, review, select, push, release };
 assert(Object.hasOwn(commands, process.argv[2]), 'unknown example publication command');
 await commands[process.argv[2]]();

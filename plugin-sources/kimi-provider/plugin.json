@@ -1,0 +1,22 @@
+{
+  "id": "kimi-provider",
+  "version": "1.0.0",
+  "wit_version": "0.2.0",
+  "wasm": null,
+  "contributions": {
+    "provider_forward": {
+      "provider_id": "kimi-oauth",
+      "api_version": "provider-forward-v1",
+      "method": "post",
+      "decision": "forward",
+      "path": "host",
+      "headers": {
+        "user-agent": "memeloop-token-center/0.1.6",
+        "x-msh-platform": "MemeLoop",
+        "x-msh-version": "0.1.6",
+        "x-msh-device-name": "memeloop-token-center",
+        "x-msh-device-model": "Linux"
+      }
+    }
+  }
+}

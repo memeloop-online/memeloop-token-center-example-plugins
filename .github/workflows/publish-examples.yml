@@ -14,6 +14,8 @@ on:
       - 'scripts/publish-release-descriptor.mjs'
       - 'plugins/google-antigravity/**'
       - 'plugin-sources/google-antigravity/**'
+      - 'plugin-sources/codex-provider/**'
+      - 'plugin-sources/kimi-provider/**'
       - '.github/workflows/antigravity-image-wire.yml'
       - 'examples/plugins/policy-rewrite/**'
       - 'wit/**'
@@ -32,6 +34,8 @@ on:
       - 'scripts/publish-release-descriptor.mjs'
       - 'plugins/google-antigravity/**'
       - 'plugin-sources/google-antigravity/**'
+      - 'plugin-sources/codex-provider/**'
+      - 'plugin-sources/kimi-provider/**'
       - '.github/workflows/antigravity-image-wire.yml'
       - 'examples/plugins/policy-rewrite/**'
       - 'wit/**'
@@ -51,6 +55,8 @@ jobs:
 
   verify:
     name: verify exact examples in the real host
+    outputs:
+      publication_packages: ${{ steps.review.outputs.publication_packages }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -168,7 +174,7 @@ jobs:
       # called a passing publication/acceptance run.
       - name: Require checked-in policy binary to match the CI build
         run: cmp examples/plugins/policy-rewrite/plugin.wasm "$RUNNER_TEMP/example-components/policy-rewrite.wasm"
-      - name: Assemble the three fixed packages
+      - name: Assemble the fixed packages
         run: |
           node scripts/example-publication.mjs assemble
           mkdir -p "$RUNNER_TEMP/model-guard-fixture"
@@ -183,6 +189,14 @@ jobs:
         run: |
           cp "$GITHUB_WORKSPACE/scripts/example-publication-host.rs" tests/example_publication.rs
           cargo test --locked --all-features --test example_publication
+      - name: Detect native provider support in the official host revision
+        run: node scripts/example-publication.mjs detect-host-contracts
+      - name: Load metadata-only providers through that official host
+        if: env.NATIVE_PROVIDER_CONTRACTS_READY == 'true'
+        working-directory: ${{ runner.temp }}/example-publication-host
+        env:
+          MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
+        run: cargo test --locked --all-features --test example_publication native_provider_metadata_loads_in_official_host -- --ignored --exact
       - name: Verify quota-routing guest and gateway with native health safety
         working-directory: ${{ runner.temp }}/example-publication-host
         env:
@@ -204,7 +218,8 @@ jobs:
           MTC_CODEX_EXPIRING_RESET_PACKAGE: ${{ github.workspace }}/dist/examples/packages/mtc-soonest-reset
           MTC_TEST_POSTGRES_URL: postgres://token_center:token_center@127.0.0.1:5432/quota_contract
         run: cargo test --locked --all-features --lib codex_background_action_real_component_worker_contract -- --ignored
-      - name: Record unsigned review archives after real host acceptance
+      - name: Record unsigned review archives and eligible publication packages
+        id: review
         run: node scripts/example-publication.mjs review
       - name: Preserve review packages and the newly compiled policy binary
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4
@@ -290,7 +305,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [model-guard, preferred-account, soonest-reset, google-antigravity, policy-rewrite]
+        package: ${{ fromJSON(needs.verify.outputs.publication_packages) }}
     permissions:
       contents: write
       actions: read

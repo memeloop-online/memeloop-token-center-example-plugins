@@ -1,0 +1,20 @@
+{
+  "id": "codex-provider",
+  "version": "1.0.0",
+  "wit_version": "0.2.0",
+  "wasm": null,
+  "contributions": {
+    "managed_oauth_refresh": [
+      {
+        "id": "codex-refresh-v1",
+        "provider_id": "openai-codex",
+        "api_version": "managed-oauth-refresh-v1",
+        "token_endpoint": "https://auth.openai.com/oauth/token",
+        "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
+        "scope": "openid profile email",
+        "token_encoding": "form",
+        "adapter_state_schema": "openai-codex-oauth-v1"
+      }
+    ]
+  }
+}
