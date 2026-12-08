@@ -13,6 +13,8 @@ const workflows = {
   'mtc-preferred-account': ['publish-examples.yml', 'memeloop-token-center-example-preferred-account'],
   'mtc-soonest-reset': ['publish-examples.yml', 'mtc-soonest-reset'],
   'google-antigravity': ['publish-examples.yml', 'mtc-google-antigravity'],
+  'codex-provider': ['publish-examples.yml', 'mtc-codex-provider'],
+  'kimi-provider': ['publish-examples.yml', 'mtc-kimi-provider'],
   'example-policy-rewrite': ['publish-examples.yml', 'mtc-example-policy-rewrite'],
 };
 const env = process.env;
