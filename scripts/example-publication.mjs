@@ -32,13 +32,19 @@ const packages = Object.freeze({
     id: 'codex-provider', directory: 'plugin-sources/codex-provider',
     source: 'ghcr.io/memeloop-online/mtc-codex-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
-    metadataContract: 'managed_oauth_refresh',
+    metadataContract: {
+      version: '1.0.0', keys: ['managed_oauth_refresh'], host: 'codexProvider',
+      acceptance: 'codex_provider_metadata_loads_in_official_host',
+    },
   },
   'kimi-provider': {
     id: 'kimi-provider', directory: 'plugin-sources/kimi-provider',
     source: 'ghcr.io/memeloop-online/mtc-kimi-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
-    metadataContract: 'provider_forward',
+    metadataContract: {
+      version: '1.1.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'kimiProviderV11',
+      acceptance: 'kimi_provider_v11_metadata_loads_in_official_host',
+    },
   },
   'policy-rewrite': {
     id: 'example-policy-rewrite', directory: 'examples/plugins/policy-rewrite',
@@ -95,33 +101,48 @@ function environment(values) {
 function hostContracts(hostDirectory) {
   const revision = execFileSync('git', ['-C', hostDirectory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   assert.equal(revision, trust.host_source_revision);
-  const contributions = json(join(hostDirectory, 'schemas/plugin-manifest.schema.json')).properties.contributions.properties;
+  const contributions = json(join(hostDirectory, 'schemas/plugin-manifest.schema.json')).properties.contributions;
+  const properties = contributions.properties;
+  const refresh = properties.managed_oauth_refresh?.items?.properties;
+  const declaresRefresh = provider => refresh?.api_version?.const === 'managed-oauth-refresh-v1'
+    && (refresh.provider_id?.const === provider || refresh.provider_id?.enum?.includes(provider));
+  const forward = properties.provider_forward?.properties;
+  const refusal = forward?.concurrency_refusal;
+  const kimiOwnForward = contributions.anyOf?.some(rule => rule.required?.includes('provider_forward')
+    && rule.properties?.provider_forward?.properties?.provider_id?.const === 'kimi-oauth')
+    && contributions.anyOf?.some(rule => rule.properties?.managed_oauth_refresh?.items?.not?.properties?.provider_id?.const === 'kimi-oauth');
   return {
-    nativeProvider: contributions.managed_oauth_refresh?.items?.properties?.api_version?.const === 'managed-oauth-refresh-v1'
-      && contributions.provider_forward?.properties?.api_version?.const === 'provider-forward-v1',
-    contextOnly: contributions.post_auth_input?.const === 'context_only',
+    codexProvider: Boolean(declaresRefresh('openai-codex')),
+    kimiProviderV11: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
+      && forward?.api_version?.const === 'provider-forward-v1'
+      && refusal?.additionalProperties === false
+      && ['type', 'message'].every(key => refusal.required?.includes(key) && refusal.properties?.[key]?.type === 'string')),
+    contextOnly: properties.post_auth_input?.const === 'context_only',
   };
 }
 
 const publicationHostDirectory = () => join(process.env.RUNNER_TEMP, 'example-publication-host');
+const hostContractFlags = contracts => ({
+  CODEX_PROVIDER_CONTRACT_READY: contracts.codexProvider,
+  KIMI_PROVIDER_V11_CONTRACT_READY: contracts.kimiProviderV11,
+  POST_AUTH_CONTEXT_ONLY_READY: contracts.contextOnly,
+});
 
 function detectHostContracts() {
   requireTrust();
-  const contracts = hostContracts(publicationHostDirectory());
-  environment({
-    NATIVE_PROVIDER_CONTRACTS_READY: contracts.nativeProvider,
-    POST_AUTH_CONTEXT_ONLY_READY: contracts.contextOnly,
-  });
+  environment(hostContractFlags(hostContracts(publicationHostDirectory())));
 }
 
-const metadataAcceptance = 'native_provider_metadata_loads_in_official_host';
 const contextOnlyAcceptance = 'context_only_model_guard_loads_in_official_host';
+const declaredHostAcceptance = item => item.contextOnly ? contextOnlyAcceptance : item.metadataContract?.acceptance;
 
 function requireDeclaredHostAcceptance(item, evidence) {
-  if (!item.metadataContract && !item.contextOnly) return;
+  const acceptance = declaredHostAcceptance(item);
+  if (!acceptance) return;
   assert.equal(evidence.source_revision, sourceRevision());
   assert.equal(evidence.host_source_revision, trust.host_source_revision);
-  assert.deepEqual(evidence.host_acceptance, [item.contextOnly ? contextOnlyAcceptance : metadataAcceptance]);
+  if (item.metadataContract) assert.equal(evidence.version, item.metadataContract.version);
+  assert.deepEqual(evidence.host_acceptance, [acceptance]);
 }
 
 function prepareModelGuardFixture() {
@@ -180,15 +201,30 @@ function validateManifest(item, manifest) {
   } else if (item.metadataContract) {
     assert.equal(manifest.wasm, null);
     assert.deepEqual(manifest.capabilities ?? [], []);
-    assert.deepEqual(Object.keys(manifest.contributions), [item.metadataContract]);
-    const selected = manifest.contributions[item.metadataContract];
-    if (item.metadataContract === 'managed_oauth_refresh') {
-      assert(Array.isArray(selected) && selected.length === 1);
-      assert.equal(selected[0].provider_id, 'openai-codex');
-      assert.equal(selected[0].api_version, 'managed-oauth-refresh-v1');
+    assert.equal(manifest.version, item.metadataContract.version);
+    assert.deepEqual(Object.keys(manifest.contributions).sort(), item.metadataContract.keys);
+    const { managed_oauth_refresh: refresh, provider_forward: forward } = manifest.contributions;
+    assert(Array.isArray(refresh) && refresh.length === 1);
+    if (item.id === 'codex-provider') {
+      assert.equal(refresh[0].provider_id, 'openai-codex');
+      assert.equal(refresh[0].api_version, 'managed-oauth-refresh-v1');
     } else {
-      assert.equal(selected.provider_id, 'kimi-oauth');
-      assert.equal(selected.api_version, 'provider-forward-v1');
+      assert.deepEqual(refresh, [{
+        id: 'kimi-refresh-v1', provider_id: 'kimi-oauth', api_version: 'managed-oauth-refresh-v1',
+        token_endpoint: 'https://auth.kimi.com/api/oauth/token', client_id: '17e5f671-d194-4dfb-9706-5516cb48c098',
+        token_encoding: 'form', adapter_state_schema: 'kimi-oauth-v1',
+      }]);
+      assert.deepEqual(forward, {
+        provider_id: 'kimi-oauth', api_version: 'provider-forward-v1', method: 'post', decision: 'forward', path: 'host',
+        headers: {
+          'user-agent': 'memeloop-token-center/0.1.6', 'x-msh-platform': 'MemeLoop', 'x-msh-version': '0.1.6',
+          'x-msh-device-name': 'memeloop-token-center', 'x-msh-device-model': 'Linux',
+        },
+        concurrency_refusal: {
+          type: 'access_terminated_error',
+          message: "You've reached your concurrent request limit. Please wait for your ongoing requests to finish and try again.",
+        },
+      });
     }
   } else if (item.id === 'google-antigravity') {
     assert.equal(manifest.wasm, null);
@@ -324,8 +360,9 @@ function review() {
   requireTrust();
   const revision = sourceRevision();
   const contracts = hostContracts(publicationHostDirectory());
-  assert.equal(String(contracts.nativeProvider), process.env.NATIVE_PROVIDER_CONTRACTS_READY);
-  assert.equal(String(contracts.contextOnly), process.env.POST_AUTH_CONTEXT_ONLY_READY);
+  for (const [flag, supported] of Object.entries(hostContractFlags(contracts))) {
+    assert.equal(String(supported), process.env[flag]);
+  }
   const hostRevision = trust.host_source_revision;
   mkdirSync(join(dist, 'review'), { recursive: true });
   mkdirSync(join(dist, 'archives'), { recursive: true });
@@ -337,7 +374,8 @@ function review() {
     validateManifest(item, manifest);
     const files = packageHashes(item, directory);
     const contractReady = item.contextOnly ? contracts.contextOnly
-      : item.metadataContract ? contracts.nativeProvider : true;
+      : item.metadataContract ? contracts[item.metadataContract.host] : true;
+    const acceptance = declaredHostAcceptance(item);
     if (contractReady) eligible.push(name);
     const evidence = {
       format_version: 1, package: name, plugin_id: item.id, version: manifest.version,
@@ -345,10 +383,9 @@ function review() {
       host_source_revision: hostRevision, host_verification_run: trust.verification_run,
       host_reference: trust.host_reference,
       host_acceptance: !contractReady ? []
-        : item.contextOnly ? [contextOnlyAcceptance]
-          : item.metadataContract ? [metadataAcceptance]
-            : name === 'soonest-reset' ? ['first_party_soonest_reset', 'soonest_reset_real_gateway']
-              : ['example_publication'],
+        : acceptance ? [acceptance]
+          : name === 'soonest-reset' ? ['first_party_soonest_reset', 'soonest_reset_real_gateway']
+            : ['example_publication'],
       acceptance_scope: contractReady
         ? 'Real MTC host/component contract fixture; no live supplier login, quota fetch or paid inference.'
         : 'Unsigned package assembly only; the pinned official host does not support the declared contract.',

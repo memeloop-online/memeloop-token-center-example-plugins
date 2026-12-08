@@ -1,12 +1,16 @@
-# Kimi provider forwarding
+# Kimi provider
 
-The package defines the static headers for the existing `kimi-oauth` account.
-The host supplies the account authorization and device identity and forwards the
-request and response directly. The package has no component, selects no new
-destination, and does not receive credentials or request bodies.
+The package supplies the static request headers, the exact Kimi concurrency
+refusal pattern, and the OAuth refresh form for `kimi-oauth` accounts. It has no
+Wasm component. The host owns credentials, device identity, destinations,
+request and response streams, and retry decisions. It treats a matching 403 as
+evidence; its existing safety checks still decide whether to retry.
 
-Install only by a verified OCI digest, with a host and official installer that
-support `provider-forward-v1`. Activate the signed package before an authorized
-operator pins its package ID and digest on an existing account. This declaration
-covers static inference headers; device login and refresh remain outside its
-scope.
+Install by verified OCI digest with an official installer and host that support
+both declarations. Approve and activate the package in the application. Then an
+authorized operator can bind forwarding under `config.provider_forward` and
+refresh under `oauth_refresh_binding` in the existing account update API. These
+bindings are independent: enabling forwarding does not authorize renewal. The
+refresh binding selects `kimi-refresh-v1`; the host adds the account's device
+identity and refresh token and uses its existing lease and send checks. Device
+login stays with the host.
