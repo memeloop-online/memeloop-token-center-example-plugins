@@ -14,6 +14,10 @@ use serde_json::{Value, json};
 
 async fn runtime(id: &str) -> (tempfile::TempDir, PluginRuntime) {
     let source = PathBuf::from(std::env::var("MTC_EXAMPLE_PUBLICATION_ROOT").unwrap()).join(id);
+    runtime_from(id, source).await
+}
+
+async fn runtime_from(id: &str, source: PathBuf) -> (tempfile::TempDir, PluginRuntime) {
     let manifest =
         validate_plugin_package(&source).expect("exact package passes real host validation");
     assert_eq!(manifest.id, id);
@@ -434,9 +438,42 @@ fn component_revisions(
 #[tokio::test]
 async fn routing_and_guard_packages_load_in_the_actual_host() {
     for id in ["mtc-model-guard", "mtc-preferred-account"] {
-        let (_directory, runtime) = runtime(id).await;
+        let (_directory, runtime) = if id == "mtc-model-guard" {
+            let fixture = PathBuf::from(std::env::var("MTC_EXAMPLE_MODEL_GUARD_PACKAGE").unwrap());
+            runtime_from(id, fixture).await
+        } else {
+            runtime(id).await
+        };
         assert_eq!(runtime.manifests().len(), 1);
         assert_eq!(runtime.manifests()[0].id, id);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires the official host and installer with context-only post-auth input"]
+async fn context_only_model_guard_loads_in_official_host() {
+    let root = PathBuf::from(std::env::var("MTC_EXAMPLE_PUBLICATION_ROOT").unwrap());
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(root.join("mtc-model-guard/plugin.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["contributions"]["post_auth_input"], "context_only");
+    let (_directory, runtime) = runtime("mtc-model-guard").await;
+    for size in [1, 96 * 1024] {
+        let request = json!({"model":"requested-model", "input":"body-marker".repeat(size)});
+        for allow in [true, false] {
+            let models = if allow {
+                vec!["other-model"]
+            } else {
+                vec!["requested-model"]
+            };
+            let configs =
+                BTreeMap::from([("mtc-model-guard".into(), json!({"blocked_models":models}))]);
+            let decision = runtime
+                .apply_traffic_with_config(context(), &request, &configs)
+                .unwrap();
+            assert_eq!(decision.allow, allow);
+            assert!(decision.request_json.is_none());
+        }
     }
 }
 
@@ -453,5 +490,12 @@ async fn native_provider_metadata_loads_in_official_host() {
         assert!(manifests[0].wasm.is_none());
         assert_eq!(manifests[0].id, id);
         assert!(runtime.provider_types().is_empty());
+        assert!(!manifests[0].contributions.traffic_policy);
+        assert!(!manifests[0].contributions.request_rewrite);
+        let request = json!({"model":"requested-model", "input":"body-marker".repeat(96 * 1024)});
+        let decision = runtime.apply_traffic(context(), &request).unwrap();
+        assert!(decision.allow);
+        assert!(decision.model.is_none());
+        assert!(decision.request_json.is_none());
     }
 }

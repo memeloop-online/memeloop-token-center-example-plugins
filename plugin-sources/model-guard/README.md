@@ -44,3 +44,8 @@ See [first-party release and installation](https://memeloop-online.github.io/mem
 for release status, trust policy and the administrator workflow. This repository
 does not enable runtime inventory, modify production trust, publish an inventory,
 or change any tenant configuration as part of adding this asset.
+
+Version 1.1.0 requires a host and installer that support the manifest's
+`post_auth_input: context_only` declaration. The guard receives the effective
+model and its configuration via the existing hook; the request JSON argument
+contains only `{}`. It continues to compare exact model IDs.
