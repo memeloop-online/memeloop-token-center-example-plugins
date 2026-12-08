@@ -439,3 +439,19 @@ async fn routing_and_guard_packages_load_in_the_actual_host() {
         assert_eq!(runtime.manifests()[0].id, id);
     }
 }
+
+// An older reviewed official installer may still publish the existing packages.
+// The workflow runs this only when the same pinned host/installer source
+// revision declares both contracts; signed distribution then uses clean install.
+#[tokio::test]
+#[ignore = "requires the official host and installer with native provider metadata"]
+async fn native_provider_metadata_loads_in_official_host() {
+    for id in ["codex-provider", "kimi-provider"] {
+        let (_directory, runtime) = runtime(id).await;
+        let manifests = runtime.manifests();
+        assert_eq!(manifests.len(), 1);
+        assert!(manifests[0].wasm.is_none());
+        assert_eq!(manifests[0].id, id);
+        assert!(runtime.provider_types().is_empty());
+    }
+}
