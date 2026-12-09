@@ -92,8 +92,10 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24.18.0
-      - name: Verify strategy schema presentation contracts
-        run: node scripts/verify-strategy-schema.mjs
+      - name: Verify strategy schema and publication scope contracts
+        run: |
+          node scripts/verify-strategy-schema.mjs
+          node scripts/example-publication.mjs verify-release-scope
       - name: Verify successful immutable official host and installer CI
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

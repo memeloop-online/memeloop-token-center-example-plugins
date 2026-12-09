@@ -356,6 +356,38 @@ function candidate() {
   });
 }
 
+function publicationScope(scope, event, eligible) {
+  assert(['all-compatible', 'native-providers'].includes(scope), 'unknown example release scope');
+  if (scope === 'all-compatible') return eligible;
+  assert.equal(event, 'workflow_dispatch', 'native provider release scope requires workflow_dispatch');
+  const nativeProviders = ['codex-provider', 'kimi-provider'];
+  assert(
+    nativeProviders.every(name => eligible.includes(name)),
+    'The pinned official host must accept both native provider packages before signing.',
+  );
+  return nativeProviders;
+}
+
+function verifyReleaseScope() {
+  // Eligibility is derived from the pinned host by review(). These inputs
+  // exercise the release selector without conferring host acceptance.
+  const eligible = ['preferred-account', 'kimi-provider', 'model-guard', 'codex-provider'];
+  assert.deepEqual(publicationScope('all-compatible', 'pull_request', eligible), eligible);
+  assert.deepEqual(publicationScope('native-providers', 'workflow_dispatch', eligible), [
+    'codex-provider', 'kimi-provider',
+  ]);
+  for (const missing of ['codex-provider', 'kimi-provider']) {
+    assert.throws(
+      () => publicationScope('native-providers', 'workflow_dispatch', eligible.filter(name => name !== missing)),
+      /must accept both native provider packages/,
+    );
+  }
+  assert.throws(
+    () => publicationScope('native-providers', 'pull_request', eligible),
+    /requires workflow_dispatch/,
+  );
+}
+
 function review() {
   requireTrust();
   const revision = sourceRevision();
@@ -398,18 +430,9 @@ function review() {
   }
   writeFileSync(join(dist, 'archives/SHA256SUMS'), `${checksums.join('\n')}\n`);
   assert(process.env.GITHUB_OUTPUT, 'GitHub output file is required');
-  const scope = process.env.EXAMPLE_RELEASE_SCOPE ?? 'all-compatible';
-  assert(['all-compatible', 'native-providers'].includes(scope), 'unknown example release scope');
-  let publicationPackages = eligible;
-  if (scope === 'native-providers') {
-    assert.equal(process.env.GITHUB_EVENT_NAME, 'workflow_dispatch');
-    const nativeProviders = ['codex-provider', 'kimi-provider'];
-    assert(
-      nativeProviders.every(name => eligible.includes(name)),
-      'The pinned official host must accept both native provider packages before signing.',
-    );
-    publicationPackages = nativeProviders;
-  }
+  const publicationPackages = publicationScope(
+    process.env.EXAMPLE_RELEASE_SCOPE ?? 'all-compatible', process.env.GITHUB_EVENT_NAME, eligible,
+  );
   appendFileSync(process.env.GITHUB_OUTPUT, `publication_packages=${JSON.stringify(publicationPackages)}\n`);
 }
 
@@ -520,6 +543,7 @@ function release() {
 
 const commands = {
   resolve: resolveTrust, 'verify-pins': verifyPins, 'detect-host-contracts': detectHostContracts,
+  'verify-release-scope': verifyReleaseScope,
   'prepare-model-guard-fixture': prepareModelGuardFixture, candidate, assemble, review, select, push, release,
 };
 assert(Object.hasOwn(commands, process.argv[2]), 'unknown example publication command');
