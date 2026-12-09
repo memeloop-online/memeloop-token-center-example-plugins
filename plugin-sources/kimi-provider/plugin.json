@@ -1,6 +1,6 @@
 {
   "id": "kimi-provider",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "wit_version": "0.2.0",
   "wasm": null,
   "contributions": {
@@ -16,7 +16,22 @@
         "x-msh-version": "0.1.6",
         "x-msh-device-name": "memeloop-token-center",
         "x-msh-device-model": "Linux"
+      },
+      "concurrency_refusal": {
+        "type": "access_terminated_error",
+        "message": "You've reached your concurrent request limit. Please wait for your ongoing requests to finish and try again."
       }
-    }
+    },
+    "managed_oauth_refresh": [
+      {
+        "id": "kimi-refresh-v1",
+        "provider_id": "kimi-oauth",
+        "api_version": "managed-oauth-refresh-v1",
+        "token_endpoint": "https://auth.kimi.com/api/oauth/token",
+        "client_id": "17e5f671-d194-4dfb-9706-5516cb48c098",
+        "token_encoding": "form",
+        "adapter_state_schema": "kimi-oauth-v1"
+      }
+    ]
   }
 }

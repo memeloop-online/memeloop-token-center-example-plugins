@@ -477,25 +477,65 @@ async fn context_only_model_guard_loads_in_official_host() {
     }
 }
 
-// An older reviewed official installer may still publish the existing packages.
-// The workflow runs this only when the same pinned host/installer source
-// revision declares both contracts; signed distribution then uses clean install.
+async fn load_metadata_only_provider(id: &str) -> Value {
+    let (_directory, runtime) = runtime(id).await;
+    let manifests = runtime.manifests();
+    assert_eq!(manifests.len(), 1);
+    assert!(manifests[0].wasm.is_none());
+    assert_eq!(manifests[0].id, id);
+    assert!(runtime.provider_types().is_empty());
+    assert!(!manifests[0].contributions.traffic_policy);
+    assert!(!manifests[0].contributions.request_rewrite);
+    let request = json!({"model":"requested-model", "input":"body-marker".repeat(96 * 1024)});
+    let decision = runtime.apply_traffic(context(), &request).unwrap();
+    assert!(decision.allow);
+    assert!(decision.model.is_none());
+    assert!(decision.request_json.is_none());
+    serde_json::to_value(&manifests[0]).unwrap()
+}
+
 #[tokio::test]
-#[ignore = "requires the official host and installer with native provider metadata"]
-async fn native_provider_metadata_loads_in_official_host() {
-    for id in ["codex-provider", "kimi-provider"] {
-        let (_directory, runtime) = runtime(id).await;
-        let manifests = runtime.manifests();
-        assert_eq!(manifests.len(), 1);
-        assert!(manifests[0].wasm.is_none());
-        assert_eq!(manifests[0].id, id);
-        assert!(runtime.provider_types().is_empty());
-        assert!(!manifests[0].contributions.traffic_policy);
-        assert!(!manifests[0].contributions.request_rewrite);
-        let request = json!({"model":"requested-model", "input":"body-marker".repeat(96 * 1024)});
-        let decision = runtime.apply_traffic(context(), &request).unwrap();
-        assert!(decision.allow);
-        assert!(decision.model.is_none());
-        assert!(decision.request_json.is_none());
+#[ignore = "requires the official host and installer with Codex refresh metadata"]
+async fn codex_provider_metadata_loads_in_official_host() {
+    let parsed = load_metadata_only_provider("codex-provider").await;
+    assert_eq!(
+        parsed["contributions"]["managed_oauth_refresh"][0]["provider_id"],
+        "openai-codex"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires the official host and installer with both Kimi 1.1 contracts"]
+async fn kimi_provider_v11_metadata_loads_in_official_host() {
+    let id = "kimi-provider";
+    let root = PathBuf::from(std::env::var("MTC_EXAMPLE_PUBLICATION_ROOT").unwrap());
+    let assembled: Value =
+        serde_json::from_slice(&fs::read(root.join(id).join("plugin.json")).unwrap()).unwrap();
+    let parsed = load_metadata_only_provider(id).await;
+    assert_eq!(parsed["version"], "1.1.0");
+    for key in ["provider_forward", "managed_oauth_refresh"] {
+        assert_eq!(
+            parsed["contributions"][key],
+            assembled["contributions"][key]
+        );
+    }
+
+    // The official installer validator must require the same package's Kimi
+    // forwarding profile. Keep distorted fixtures outside the assembled bytes.
+    let scratch = tempfile::tempdir().unwrap();
+    let mut missing = assembled.clone();
+    missing["contributions"]
+        .as_object_mut()
+        .unwrap()
+        .remove("provider_forward");
+    let mut wrong_provider = assembled;
+    wrong_provider["contributions"]["provider_forward"]["provider_id"] = json!("openai-codex");
+    for invalid in [missing, wrong_provider] {
+        fs::write(
+            scratch.path().join("plugin.json"),
+            serde_json::to_vec(&invalid).unwrap(),
+        )
+        .unwrap();
+        assert!(validate_plugin_package(scratch.path()).is_err());
     }
 }
