@@ -41,6 +41,15 @@ on:
       - 'wit/**'
       - 'LICENSE'
   workflow_dispatch:
+    inputs:
+      release_scope:
+        description: 'Packages to sign and clean-install'
+        type: choice
+        required: true
+        default: all-compatible
+        options:
+          - all-compatible
+          - native-providers
 
 permissions:
   contents: read
@@ -83,8 +92,10 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24.18.0
-      - name: Verify strategy schema presentation contracts
-        run: node scripts/verify-strategy-schema.mjs
+      - name: Verify strategy schema and publication scope contracts
+        run: |
+          node scripts/verify-strategy-schema.mjs
+          node scripts/example-publication.mjs verify-release-scope
       - name: Verify successful immutable official host and installer CI
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -232,6 +243,8 @@ jobs:
         run: cargo test --locked --all-features --lib codex_background_action_real_component_worker_contract -- --ignored
       - name: Record unsigned review archives and eligible publication packages
         id: review
+        env:
+          EXAMPLE_RELEASE_SCOPE: ${{ inputs.release_scope || 'all-compatible' }}
         run: node scripts/example-publication.mjs review
       - name: Preserve review packages and the newly compiled policy binary
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4
