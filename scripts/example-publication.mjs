@@ -398,7 +398,19 @@ function review() {
   }
   writeFileSync(join(dist, 'archives/SHA256SUMS'), `${checksums.join('\n')}\n`);
   assert(process.env.GITHUB_OUTPUT, 'GitHub output file is required');
-  appendFileSync(process.env.GITHUB_OUTPUT, `publication_packages=${JSON.stringify(eligible)}\n`);
+  const scope = process.env.EXAMPLE_RELEASE_SCOPE ?? 'all-compatible';
+  assert(['all-compatible', 'native-providers'].includes(scope), 'unknown example release scope');
+  let publicationPackages = eligible;
+  if (scope === 'native-providers') {
+    assert.equal(process.env.GITHUB_EVENT_NAME, 'workflow_dispatch');
+    const nativeProviders = ['codex-provider', 'kimi-provider'];
+    assert(
+      nativeProviders.every(name => eligible.includes(name)),
+      'The pinned official host must accept both native provider packages before signing.',
+    );
+    publicationPackages = nativeProviders;
+  }
+  appendFileSync(process.env.GITHUB_OUTPUT, `publication_packages=${JSON.stringify(publicationPackages)}\n`);
 }
 
 function select() {
