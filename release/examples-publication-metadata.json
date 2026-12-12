@@ -1,24 +1,24 @@
 {
   "format_version": 1,
-  "verification_run": "https://github.com/memeloop-online/memeloop-token-center/actions/runs/41811114080",
-  "artifact_name": "ghcr-release-1368aae3569989bf268af1c41e2a9c2291f8a36b",
-  "artifact_digest": "sha256:260cc3bb3fe1b0cf1e0992e3ce476d71363367ca85d2f8e59a1535ba52db762d",
+  "verification_run": "https://github.com/memeloop-online/memeloop-token-center/actions/runs/49004721071",
+  "artifact_name": "ghcr-release-cca86056c588d26008e23992802eaeed28b757e3",
+  "artifact_digest": "sha256:df78fc44ddf6e97620e553c47092f3bfddee7e8d8201c9e7db8c5e627202d59a",
   "release_manifest": [
     {
       "schema_version": 1,
       "image": "ghcr.io/memeloop-online/memeloop-token-center",
-      "tag": "sha-1368aae3569989bf268af1c41e2a9c2291f8a36b",
-      "digest": "sha256:0128461b759a605fa21916178bbf164930a91bacf74f749d45a57e4a9706c09f",
-      "revision": "1368aae3569989bf268af1c41e2a9c2291f8a36b",
-      "reference": "ghcr.io/memeloop-online/memeloop-token-center@sha256:0128461b759a605fa21916178bbf164930a91bacf74f749d45a57e4a9706c09f"
+      "tag": "sha-cca86056c588d26008e23992802eaeed28b757e3",
+      "digest": "sha256:4671967ec1061eebb8b37e598e70338d0adcb886274e5b9aff358557816dc94d",
+      "revision": "cca86056c588d26008e23992802eaeed28b757e3",
+      "reference": "ghcr.io/memeloop-online/memeloop-token-center@sha256:4671967ec1061eebb8b37e598e70338d0adcb886274e5b9aff358557816dc94d"
     },
     {
       "schema_version": 1,
       "image": "ghcr.io/memeloop-online/memeloop-token-center-plugin-installer",
-      "tag": "sha-1368aae3569989bf268af1c41e2a9c2291f8a36b",
-      "digest": "sha256:1acb139721529b746ff188cce819b964f28a8f03a0eee1c3a39f634f104e0218",
-      "revision": "1368aae3569989bf268af1c41e2a9c2291f8a36b",
-      "reference": "ghcr.io/memeloop-online/memeloop-token-center-plugin-installer@sha256:1acb139721529b746ff188cce819b964f28a8f03a0eee1c3a39f634f104e0218"
+      "tag": "sha-cca86056c588d26008e23992802eaeed28b757e3",
+      "digest": "sha256:98e02ce8bfe2dc6c86e04fdfc5cb154d501f46110d25b15fb1bb8ea00c1de59e",
+      "revision": "cca86056c588d26008e23992802eaeed28b757e3",
+      "reference": "ghcr.io/memeloop-online/memeloop-token-center-plugin-installer@sha256:98e02ce8bfe2dc6c86e04fdfc5cb154d501f46110d25b15fb1bb8ea00c1de59e"
     }
   ]
 }
