@@ -22,7 +22,12 @@ modelPlaceholder:'选择已启用模型',
 loading:'正在加载…',
 retry:'重试',
 empty:'没有符合条件的已启用模型。',
-err403:'没有读取权限（需要 keys:read）。请联系管理员授权。',
+checking:'正在核对计费密钥的模型授权…',
+unknown:'暂时无法核实模型授权，请重试。',
+pickTenant:'请先选择租户，再核对模型授权。',
+denied:'此计费密钥未获所选模型的路由授权。请更换模型或密钥，或在「客户端凭证」中配置授权。',
+forbidden:'推理请求被拒绝。请检查计费密钥的模型授权、当前账号的推理权限和流量策略。',
+keyHelp:'创建或管理密钥请前往「客户端凭证」。',
 unsupported:'当前宿主不支持此插件所需的 API，请升级控制平面版本。',
 toolsHelp:'助手可以查询你有权查看的信息，并操作你有权使用的产品功能。它会先查阅可用功能说明，再调用相应接口；执行配置变更前会展示操作内容，请你确认。',
 imageGeneration:'生成图片',
@@ -81,7 +86,12 @@ modelPlaceholder:'Select an enabled model',
 loading:'Loading…',
 retry:'Retry',
 empty:'No enabled models match the filters.',
-err403:'Missing read permission (keys:read required). Contact your administrator.',
+checking:'Checking model access for this billing key…',
+unknown:'Could not verify model access. Please retry.',
+pickTenant:'Choose a tenant to check model access.',
+denied:'This billing key cannot use the selected route. Choose another model or key, or update access in Client credentials.',
+forbidden:'Inference was denied. Check the billing key’s model access, your inference permissions and traffic policies.',
+keyHelp:'Create and manage keys in Client credentials.',
 unsupported:'This host does not provide the APIs required by this plugin. Please upgrade the control plane.',
 toolsHelp:'The assistant can look up information you can access and use product features you have permission to operate. It first checks the available feature documentation, then calls the relevant APIs. You review and confirm configuration changes before they run.',
 imageGeneration:'Generate images',
@@ -197,6 +207,8 @@ const [resourceLoading,setResourceLoading]=React.useState({routes:true,keys:true
 const [enableImageGeneration,setEnableImageGeneration]=React.useState(false);
 const [modelId,setModelId]=React.useState(null);
 const [keyId,setKeyId]=React.useState(null);
+const [routing,setRouting]=React.useState(null);
+const [routingRetry,retryRouting]=React.useReducer(n=>n+1,0);
 const [messages,setMessages]=React.useState([]);
 const [tools,setTools]=React.useState([]);
 const [busy,setBusy]=React.useState(false);
@@ -311,6 +323,27 @@ setMessages([]);setTools([]);setStatusNote(null);
 
 const selectedRoute=React.useMemo(()=>usableRoutes.find(r=>r.id===modelId)||null,[usableRoutes,modelId]);
 const selectedKey=React.useMemo(()=>keys.find(k=>k.id===keyId)||null,[keys,keyId]);
+const activeKey=selectedKey?.id;
+React.useEffect(()=>{
+setRouting(null);
+if(!supported||!activeKey||!tenantKey)return;
+const ctrl=new AbortController();
+const scope={api,tenantKey,activeKey,routingRetry};
+const path='/internal/v1/keys/'+encodeURIComponent(activeKey)+'/routing?tenant_external_id='+encodeURIComponent(tenantKey);
+api.requestApi({path,signal:ctrl.signal}).then(data=>{
+if(ctrl.signal.aborted)return;
+const ids=data?.effective_route_ids;
+if(data?.key_id!==activeKey||!Array.isArray(ids)||!ids.every(id=>typeof id==='string'))throw new Error('Invalid routing response');
+setRouting({...scope,ids:new Set(ids)});
+}).catch(()=>{
+if(!ctrl.signal.aborted)setRouting({...scope,ids:null});
+});
+return()=>ctrl.abort();
+},[api,supported,tenantKey,activeKey,routingRetry]);
+const currentRouting=routing&&routing.api===api&&routing.tenantKey===tenantKey&&routing.activeKey===activeKey&&routing.routingRetry===routingRetry?routing:null;
+const accessNote=!activeKey?null:!tenantKey?t.pickTenant:!currentRouting?t.checking:!currentRouting.ids?t.unknown:
+selectedRoute&&!currentRouting.ids.has(selectedRoute.id)?t.denied:null;
+const showError=err=>setStatusNote((err?.status??err?.statusCode)===403?t.forbidden:t.error+': '+(err?.message||String(err)),'error');
 
 if(!supported){
 return h('div',{style:styles.root},
@@ -344,6 +377,7 @@ const text=input.trim();
 if(!text)return;
 if(!selectedRoute)throw new Error(t.selectModelFirst);
 if(!selectedKey)throw new Error(t.selectKeyFirst);
+if(accessNote)throw new Error(accessNote);
 sendMutexRef.current=true;
 setBusy(true);
 setStatusNote(null);
@@ -398,7 +432,7 @@ if(!current())return;
 if(err&&err.name==='AbortError'){
 setStatusNote(t.stopNote,'warning');
 }else{
-setStatusNote(t.error+': '+(err&&err.message?err.message:String(err)),'error');
+showError(err);
 throw err;
 }
 }finally{
@@ -439,13 +473,16 @@ h(Fluent.Text,{size:200},t.model+': '+selectedRoute.public_model),
 h(Fluent.Text,{size:200},t.upstream+': '+selectedRoute.upstream_model));
 
 const notices=h('div',{style:{display:'flex',flexDirection:'column',gap:6}},
+h(Fluent.Text,{size:200},t.keyHelp),
+accessNote&&h(Fluent.MessageBar,{intent:accessNote===t.checking?'info':'warning'},h(Fluent.MessageBarBody,null,accessNote,
+currentRouting&&h(Fluent.Button,{size:'small',onClick:()=>retryRouting()},t.retry))),
 loadState.status==='error'&&h(Fluent.MessageBar,{intent:'error'},h(Fluent.MessageBarBody,null,loadState.error?.message||t.error,' ',h(Fluent.Button,{size:'small',onClick:()=>setReloadTick(n=>n+1)},t.retry))),
 statusNote&&h(Fluent.MessageBar,{intent:statusNote.intent},h(Fluent.MessageBarBody,null,statusNote.text)));
 
 const chat=h(PlaygroundChat,{
 key:conversationRef.current.id||'initial',conversationId:conversationRef.current.id||'initial',
-messages,tools,busy,ready:!!selectedRoute&&!!selectedKey,send,stop:stopRun,clear:clearChat,t,Fluent,
-onError:error=>setStatusNote(t.error+': '+(error?.message||String(error)),'error')
+messages,tools,busy,ready:!!selectedRoute&&!!selectedKey&&!accessNote,send,stop:stopRun,clear:clearChat,t,Fluent,
+onError:showError
 });
 
 const body=h(React.Fragment,null,h('div',{style:styles.filters},modelField,keyField),routeInfo,
