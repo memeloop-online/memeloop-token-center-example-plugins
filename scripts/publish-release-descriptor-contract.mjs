@@ -15,6 +15,7 @@ const cases = [
   ['google-antigravity', 'publish-examples.yml', 'mtc-google-antigravity'],
   ['codex-provider', 'publish-examples.yml', 'mtc-codex-provider'],
   ['kimi-provider', 'publish-examples.yml', 'mtc-kimi-provider'],
+  ['mtc-cursor-read', 'publish-examples.yml', 'mtc-cursor-read'],
   ['example-policy-rewrite', 'publish-examples.yml', 'mtc-example-policy-rewrite'],
 ];
 const publisher = resolve('scripts/publish-release-descriptor.mjs');
