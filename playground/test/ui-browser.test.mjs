@@ -56,6 +56,12 @@ const api={navigate:(...args)=>window.navigations.push(args),discoverApi:async()
  if(req.path.startsWith('/internal/v1/route-groups'))return [{id:'general',name:'General purpose'},{id:'featured',name:'Featured models'}];
  if(req.path.startsWith('/internal/v1/filter-assistant/settings'))return {billing_key_id:mode==='late-key'?'key-late':'key-1',model_route_id:'route-1'};
  if(req.path.startsWith('/internal/v1/keys')){
+  if(req.path.includes('/routing?')){
+   const key_id=req.path.split('/')[4];
+   if(mode==='routing-error'&&!window.retried){window.retried=true;return {key_id:'other',effective_route_ids:[route.id]};}
+   if(mode==='routing-late'&&key_id==='key-1')return new Promise(resolve=>{window.releaseGrants=()=>resolve({key_id,effective_route_ids:[]});});
+   return {key_id,effective_route_ids:mode==='routing-denied'&&key_id==='key-1'?[]:[route.id,anthropicRoute.id]};
+  }
   if(mode==='late-key'){
    if(req.path.includes('before_id='))return new Promise(resolve=>{window.releaseKeys=()=>resolve([{key_id:'key-late',alias:'Configured billing',created_at:0}]);});
    return Array.from({length:100},(_,i)=>({key_id:i?'key-'+(i+1):'key-1',alias:i?'Key '+i:'Billing',created_at:100-i}));
@@ -113,6 +119,19 @@ test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{ti
   const chooseModel=async(label='text-model · openai')=>{await page.getByRole('combobox',{name:'Model',exact:true}).click();await page.getByRole('option',{name:label,exact:true}).click();};
   const choose=async()=>{await chooseModel();await page.locator('#mtp-key').selectOption('key-1');};
   const send=async()=>{await page.getByRole('textbox',{name:'Type a message',exact:true}).fill('Inspect workspace');await page.getByRole('button',{name:'Send',exact:true}).click();};
+  await page.goto(url+'?mode=routing-denied');
+  await page.getByText('This billing key cannot use the selected route.',{exact:false}).waitFor();
+  assert.equal(await page.evaluate(()=>window.requests.some(r=>r.path.includes('/inference/'))),false);
+  await page.locator('#mtp-key').selectOption('key-2');await send();
+  await page.getByRole('log').filter({hasText:'Hello from model'}).waitFor();
+  await page.goto(url+'?mode=routing-error');
+  await page.getByText('Could not verify model access.',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Retry',exact:true}).click();await send();
+  await page.getByRole('log').filter({hasText:'Hello from model'}).waitFor();
+  await page.goto(url+'?mode=routing-late');
+  await page.waitForFunction(()=>typeof window.releaseGrants==='function');
+  await page.locator('#mtp-key').selectOption('key-2');await page.evaluate(()=>window.releaseGrants());
+  await send();await page.getByRole('log').filter({hasText:'Hello from model'}).waitFor();
   await page.goto(url);await choose();await send();
   await page.getByRole('log').filter({hasText:'Hello from model'}).waitFor();
   await page.getByText('Done · Iterations:',{exact:false}).waitFor();

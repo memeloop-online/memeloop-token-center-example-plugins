@@ -14,7 +14,9 @@ The adapter exposes `protocol: 'openai' | 'anthropic' | 'responses'`, `enableIma
 
 ## Review package
 
-The `verify playground package` GitHub Actions workflow creates `mtc-text-playground-1.1.4.tar.gz`, `SHA256SUMS` and `package-evidence.json`. The archive contains a complete plugin directory: manifest, one self-contained ESM asset, README and licenses. The evidence records the exact module digest and MemeLoop source revision. No CDN or relative module fetch is required.
+The `verify playground package` GitHub Actions workflow creates `mtc-text-playground-1.1.5.tar.gz`, `SHA256SUMS` and `package-evidence.json`. The archive contains a complete plugin directory: manifest, one self-contained ESM asset, README and licenses. The evidence records the exact module digest and MemeLoop source revision. No CDN or relative module fetch is required.
+
+Version 1.1.5 also reads `effective_route_ids` from the selected billing key’s tenant-scoped `GET /internal/v1/keys/{key_id}/routing` response. An unavailable grant check can be retried. The host remains authoritative for every inference request; credential management stays in Client credentials.
 
 Download the artifact from the pull request's Actions run and verify `sha256sum --check SHA256SUMS`. Extract the archive into a separate `mtc-text-playground` package directory. A development host configured to load that reviewed directory can inspect the two UI contributions. CI review artifacts are unsigned; production installation requires the administrator's normal signed OCI publication and trust policy. A source PR or review archive is not a signed production release.
 
