@@ -481,9 +481,17 @@ async fn load_metadata_only_provider(id: &str) -> Value {
 }
 
 #[tokio::test]
-#[ignore = "requires the official host and installer with Codex refresh metadata"]
+#[ignore = "requires the official host and installer with both Codex metadata contracts"]
 async fn codex_provider_metadata_loads_in_official_host() {
     let parsed = load_metadata_only_provider("codex-provider").await;
+    assert_eq!(parsed["version"], "1.1.0");
+    assert_eq!(
+        parsed["contributions"]["provider_forward"],
+        serde_json::json!({
+            "provider_id": "openai-codex", "api_version": "provider-forward-v1",
+            "method": "post", "decision": "forward", "path": "host", "headers": {}
+        })
+    );
     assert_eq!(
         parsed["contributions"]["managed_oauth_refresh"][0]["provider_id"],
         "openai-codex"

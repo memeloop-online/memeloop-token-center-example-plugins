@@ -33,7 +33,7 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-codex-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.0.0', keys: ['managed_oauth_refresh'], host: 'codexProvider',
+      version: '1.1.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'codexProvider',
       acceptance: 'codex_provider_metadata_loads_in_official_host',
     },
   },
@@ -112,7 +112,10 @@ function hostContracts(hostDirectory) {
     && rule.properties?.provider_forward?.properties?.provider_id?.const === 'kimi-oauth')
     && contributions.anyOf?.some(rule => rule.properties?.managed_oauth_refresh?.items?.not?.properties?.provider_id?.const === 'kimi-oauth');
   return {
-    codexProvider: Boolean(declaresRefresh('openai-codex')),
+    codexProvider: Boolean(declaresRefresh('openai-codex')
+      && forward?.api_version?.const === 'provider-forward-v1'
+      && forward.method?.const === 'post' && forward.path?.const === 'host'
+      && forward.decision?.const === 'forward' && forward.headers?.type === 'object'),
     kimiProviderV11: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
       && forward?.api_version?.const === 'provider-forward-v1'
       && refusal?.additionalProperties === false
@@ -208,6 +211,10 @@ function validateManifest(item, manifest) {
     if (item.id === 'codex-provider') {
       assert.equal(refresh[0].provider_id, 'openai-codex');
       assert.equal(refresh[0].api_version, 'managed-oauth-refresh-v1');
+      assert.deepEqual(forward, {
+        provider_id: 'openai-codex', api_version: 'provider-forward-v1',
+        method: 'post', decision: 'forward', path: 'host', headers: {},
+      });
     } else {
       assert.deepEqual(refresh, [{
         id: 'kimi-refresh-v1', provider_id: 'kimi-oauth', api_version: 'managed-oauth-refresh-v1',
