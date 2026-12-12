@@ -36,11 +36,16 @@ describe('private concurrency evidence', () => {
 
   it('uses terminal execution, preserves unknown metrics, and never infers success from lease disappearance', () => {
     const row = { request_id: 'r', upstream_account_id: 'a', model: 'm', protocol: 'p', created_at: 10,
+      billing: { billable: true }, session_context: { association: 'unlinked' },
       completed_at: null, operational_terminal: { completed_at: 20 }, lifecycle_state: 'failed', duration_ms: null,
       generation_duration_ms: null, output_tokens: null, input_tokens: null, usage_basis: 'not_observed' };
     expect(decodeOutcome(row)).toMatchObject({ endedAt: 20, success: false, latencyMs: null, outputTokens: null });
     expect(decodeOutcome({ ...row, lifecycle_state: 'pending' })).toBeNull();
     expect(decodeOutcome({ ...row, operational_terminal: null })).toBeNull();
+    expect(decodeOutcome({ ...row, protocol: 'generation' })).toBeNull();
+    expect(decodeOutcome({ ...row, billing: { billable: false } })).toBeNull();
+    expect(decodeOutcome({ ...row, source_completed_at: 15 })).toBeNull();
+    expect(decodeOutcome({ ...row, session_context: null })).toBeNull();
   });
 
   it('shows observation progress and unbounded uncertainty rather than a fixed suggestion', () => {
@@ -62,6 +67,11 @@ describe('private concurrency evidence', () => {
     expect(result.series[0]!.recommendation).toMatchObject({ kind: 'observed_range_for_manual_review',
       concurrencyRange: { from: 5, to: 5 }, baselineRange: { from: 1, to: 1 } });
     expect(result.uncertainty.simultaneous_metric_intervals).toBe(6);
+    const incomplete = observation();
+    incomplete.metadata_gaps.missing_account_samples = 1;
+    expect(computeAdvice(incomplete, rows, policy, now).series[0]!.recommendation).toBeNull();
+    const mixed = computeAdvice(observation(), [request(1), { ...request(2), protocol: 'generation' }], policy, now);
+    expect(mixed.series[0]!.coverage.matchedRequests).toBe(1);
     const differentModels = rows.map((r) => r.generationMs === 5_000 ? { ...r, model: 'other' } : r);
     expect(computeAdvice(observation(), differentModels, policy, now).series[0]!.recommendation).toBeNull();
     const overlapping = rows.map((r) => ({ ...r, latencyMs: 10_000, generationMs: 10_000 }));
@@ -110,6 +120,7 @@ describe('actual proxy endpoint binding', () => {
   function proxyOutcome(i: number, high: boolean) {
     const r = request(i, high);
     const decoded = decodeOutcome({ request_id: r.id, created_at: r.createdAt, completed_at: r.endedAt,
+      billing: { billable: true }, session_context: { association: 'confirmed' },
       lifecycle_state: 'succeeded', upstream_account_id: r.account, model: r.model, upstream_model: r.upstreamModel,
       protocol: r.protocol, route_id: r.route, duration_ms: r.latencyMs, generation_duration_ms: r.generationMs,
       input_tokens: r.inputTokens, output_tokens: r.outputTokens, usage_basis: r.usageBasis,
@@ -131,6 +142,12 @@ describe('actual proxy endpoint binding', () => {
     const missing = computeAdvice(decoded, [...rows, request(100)], policy, now).series[0]!;
     expect(missing.recommendation).toBeNull();
     expect(missing.buckets[0]!.evidence.blockers).toContain('missing_proxy_outcome_metadata_in_window');
+    for (const key of ['missing_egress_samples', 'invalid_egress_samples'] as const) {
+      const gaps = { ...decoded.metadata_gaps, [key]: 1 };
+      const incomplete = computeAdvice({ ...decoded, metadata_gaps: gaps }, rows, policy, now).series[0]!;
+      expect(incomplete.recommendation).toBeNull();
+      expect(incomplete.buckets[0]!.evidence.blockers).toContain('incomplete_egress_samples');
+    }
   });
 
   it('rejects conflicting actual endpoint bindings and never guesses from proxy group names', () => {

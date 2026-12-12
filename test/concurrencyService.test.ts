@@ -131,6 +131,7 @@ describe('background evidence integrity', () => {
     const collector = service(async (input) => {
       if (!String(input).includes('upstream-concurrency')) return Response.json({ requests: complete ? [{
         request_id: 'completed-outcome-not-in-example-ids', upstream_account_id: 'account-a', created_at: now - 10_000,
+        billing: { billable: true }, session_context: { association: 'confirmed' },
         completed_at: now, lifecycle_state: 'succeeded', model: 'model-a', upstream_model: 'model-a', protocol: 'openai_responses',
         route_id: 'route-a', duration_ms: 10_000, generation_duration_ms: 8_000, input_tokens: 64, output_tokens: 32,
         usage_basis: 'provider_reported', egress: { selected: { kind: 'proxy', scheme: 'http', host: 'example.invalid', port: 8080 } },

@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import {
-  ADVICE_PATH, CONCURRENCY_PATH, REQUESTS_PATH, computeAdvice, decodeConcurrency, decodeOutcome,
+  ADVICE_PATH, CONCURRENCY_PATH, REQUESTS_PATH, computeAdvice, decodeConcurrency, decodeOutcome, outsideRequestOwners,
   evidencePolicy, object, type AdviceSnapshot, type ConcurrencyObservation, type EvidencePolicy, type RequestOutcome,
 } from './concurrencyAdvice.js';
 
@@ -144,6 +144,7 @@ export class ConcurrencyAdviceService {
           || !Object.hasOwn(payload, 'next_cursor')) throw new Error('invalid_request_page');
         for (const raw of payload.requests) {
           recordsSeen++;
+          if (outsideRequestOwners(raw)) continue;
           const row = decodeOutcome(raw);
           if (row) requests.set(row.id, row);
           else if (['succeeded', 'failed', 'cancelled'].includes(String(object(raw)?.lifecycle_state))) rejectedTerminals++;

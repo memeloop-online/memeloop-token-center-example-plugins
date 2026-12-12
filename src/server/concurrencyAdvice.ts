@@ -113,11 +113,18 @@ export interface RequestOutcome {
   protocol: string; route: string | null; success: boolean; latencyMs: number | null;
   proxyEndpointKey?: string; generationMs: number | null; inputTokens: number | null; outputTokens: number | null; usageBasis: string | null;
 }
+// The history endpoint also unions generation jobs and imported archive records.
+export function outsideRequestOwners(value: unknown): boolean {
+  const r = object(value);
+  return r?.protocol === 'generation' || object(r?.billing)?.billable === false || r?.source_completed_at != null;
+}
 export function decodeOutcome(value: unknown): RequestOutcome | null {
   const r = object(value);
   const terminal = object(r?.operational_terminal);
   const endedAt = terminal?.completed_at ?? r?.completed_at;
-  if (!r || !identifier(r.request_id) || !identifier(r.upstream_account_id) || !identifier(r.model) || !identifier(r.protocol)
+  if (!r || outsideRequestOwners(r) || object(r.billing)?.billable !== true
+    || !['confirmed', 'unlinked'].includes(String(object(r.session_context)?.association))
+    || !identifier(r.request_id) || !identifier(r.upstream_account_id) || !identifier(r.model) || !identifier(r.protocol)
     || !count(r.created_at) || !count(endedAt) || endedAt < r.created_at
     || !['succeeded', 'failed', 'cancelled'].includes(String(r.lifecycle_state))) return null;
   const endpointKey = proxyEndpointKey(object(r.egress)?.selected);
@@ -220,6 +227,7 @@ export interface AdviceSnapshot {
 
 export function computeAdvice(observation: ConcurrencyObservation, requests: readonly RequestOutcome[], policy: EvidencePolicy,
   now: number, requestsTruncated = false): AdviceSnapshot {
+  const missingProxy = requests.some((r) => r.protocol !== 'generation' && !r.proxyEndpointKey);
   // Union bound across all reported metrics; per-request samples are still observational, not randomized trials.
   const work = observation.series.map((s) => {
     const excluded: Record<string, number> = {};
@@ -230,7 +238,8 @@ export function computeAdvice(observation: ConcurrencyObservation, requests: rea
     for (const r of requests) {
       if (s.dimension === 'upstream_account' && r.account !== s.identity) continue;
       terminalRequests++;
-      if (s.measurement_basis !== 'request_owner_live_lease' && s.measurement_basis !== 'live_owner_with_unfinished_egress_attempt') {
+      if (r.protocol === 'generation' || s.measurement_basis !== (s.dimension === 'upstream_account'
+        ? 'request_owner_live_lease' : 'live_owner_with_unfinished_egress_attempt')) {
         exclude('generation_state_is_not_request_concurrency'); continue;
       }
       // A bounded attribution example binds an endpoint to a series identity; all
@@ -262,20 +271,19 @@ export function computeAdvice(observation: ConcurrencyObservation, requests: rea
   const alpha = (1 - policy.confidenceLevel) / intervals;
   const target = Math.ceil(Math.log(2 / alpha) / (2 * policy.maxSuccessRateError ** 2));
   const series = work.map(({ s, buckets: rawBuckets, excluded, terminalRequests, matchedRequests }): SeriesAdvice => {
-    const successGroups = new Map<string, BucketWork['rows']>();
+    const successGroups = new Map<string, { n: number; successes: number }>();
     const successKey = (b: BucketWork) => JSON.stringify([b.from, b.cohort.account, b.cohort.model, b.cohort.protocol]);
     for (const b of rawBuckets) {
       const key = successKey(b);
-      const rows = successGroups.get(key);
-      if (rows) rows.push(...b.rows);
-      else successGroups.set(key, [...b.rows]);
+      const group = successGroups.get(key) ?? { n: 0, successes: 0 };
+      group.n += b.rows.length;
+      for (const { r } of b.rows) if (r.success) group.successes++;
+      successGroups.set(key, group);
     }
     const buckets = rawBuckets.map((b): AdviceBucket => {
       // Success denominator never conditions on observed usage/output length. Otherwise
       // missing usage on failures would silently turn a failing bucket into 100% success.
-      const denominator = successGroups.get(successKey(b))!;
-      const n = denominator.length;
-      const successes = denominator.filter(({ r }) => r.success).length;
+      const { n, successes } = successGroups.get(successKey(b))!;
       const radius = Math.sqrt(Math.log(2 / alpha) / (2 * n));
       const latency = medianEstimate(b.rows.filter(({ r }) => r.success && r.latencyMs !== null).map(({ r }) => r.latencyMs!), alpha);
       const tps = medianEstimate(b.rows.filter(({ r }) => r.success && r.usageBasis === 'provider_reported'
@@ -291,7 +299,12 @@ export function computeAdvice(observation: ConcurrencyObservation, requests: rea
         || b.cohort.upstreamModel === null) blockers.push('incomplete_comparability_metadata');
       if (observation.stale || observation.observed_at === null || now - observation.observed_at > observation.sample_interval_ms * 2) blockers.push('stale_observation');
       if (requestsTruncated || observation.samples_truncated) blockers.push('truncated_source');
-      if (s.dimension === 'network_proxy' && requests.some((r) => !r.proxyEndpointKey)) blockers.push('missing_proxy_outcome_metadata_in_window');
+      const gaps = observation.metadata_gaps;
+      if (gaps.missing_account_samples > 0) blockers.push('missing_account_samples');
+      if (s.dimension === 'network_proxy') {
+        if (missingProxy) blockers.push('missing_proxy_outcome_metadata_in_window');
+        if (gaps.missing_egress_samples > 0 || gaps.invalid_egress_samples > 0) blockers.push('incomplete_egress_samples');
+      }
       return { cohort: b.cohort, concurrency: { from: b.from, to: b.to,
         observedMin: Math.min(...b.rows.map((r) => r.concurrency)), observedMax: Math.max(...b.rows.map((r) => r.concurrency)) },
         samples: n, metricCohortSamples: b.rows.length, successes, failures: n - successes, observedFrom: from, observedTo: to, observationMs: to - from,
