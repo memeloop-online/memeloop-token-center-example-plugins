@@ -1,9 +1,17 @@
 {
   "id": "codex-provider",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "wit_version": "0.2.0",
   "wasm": null,
   "contributions": {
+    "provider_forward": {
+      "provider_id": "openai-codex",
+      "api_version": "provider-forward-v1",
+      "method": "post",
+      "decision": "forward",
+      "path": "host",
+      "headers": {}
+    },
     "managed_oauth_refresh": [
       {
         "id": "codex-refresh-v1",
