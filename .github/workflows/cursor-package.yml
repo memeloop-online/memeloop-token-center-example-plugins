@@ -1,5 +1,6 @@
 name: Cursor immutable package
 on:
+  workflow_call:
   pull_request:
     paths:
       - '.github/workflows/cursor-package.yml'

@@ -15,6 +15,8 @@ on:
       - 'plugins/google-antigravity/**'
       - 'plugin-sources/google-antigravity/**'
       - 'plugin-sources/codex-provider/**'
+      - 'plugin-sources/cursor-read/**'
+      - '.github/workflows/cursor-package.yml'
       - 'plugin-sources/kimi-provider/**'
       - '.github/workflows/antigravity-image-wire.yml'
       - 'examples/plugins/policy-rewrite/**'
@@ -35,6 +37,8 @@ on:
       - 'plugins/google-antigravity/**'
       - 'plugin-sources/google-antigravity/**'
       - 'plugin-sources/codex-provider/**'
+      - 'plugin-sources/cursor-read/**'
+      - '.github/workflows/cursor-package.yml'
       - 'plugin-sources/kimi-provider/**'
       - '.github/workflows/antigravity-image-wire.yml'
       - 'examples/plugins/policy-rewrite/**'
@@ -50,6 +54,7 @@ on:
         options:
           - all-compatible
           - native-providers
+          - cursor-read
 
 permissions:
   contents: read
@@ -59,10 +64,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  cursor-component:
+    uses: ./.github/workflows/cursor-package.yml
+
   antigravity-image-wire:
     uses: ./.github/workflows/antigravity-image-wire.yml
 
   verify:
+    needs: cursor-component
     name: verify exact examples in the real host
     outputs:
       publication_packages: ${{ steps.review.outputs.publication_packages }}
@@ -140,6 +149,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/example-tools" "$RUNNER_TEMP/example-components"
           tar -xzf "$RUNNER_TEMP/wasm-tools.tar.gz" -C "$RUNNER_TEMP/example-tools" --strip-components=1
           echo "$RUNNER_TEMP/example-tools" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: cursor-catalog-package-${{ github.sha }}
+          path: ${{ runner.temp }}/cursor-component
+      - name: Reuse the checked import-free Cursor package from this revision
+        working-directory: ${{ runner.temp }}/cursor-component
+        run: |
+          sha256sum --check SHA256SUMS
+          cmp plugin.json "$GITHUB_WORKSPACE/plugin-sources/cursor-read/plugin.json"
+          cp plugin.wasm "$RUNNER_TEMP/example-components/cursor-read.wasm"
       - name: Test and build the exact quota-routing guest
         run: |
           cargo test --locked --manifest-path plugin-sources/model-guard/Cargo.toml
@@ -220,7 +239,17 @@ jobs:
         env:
           MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
         run: cargo test --locked --all-features --test example_publication context_only_model_guard_loads_in_official_host -- --ignored --exact
-      - name: Load the Codex refresh declaration through the official host
+      - name: Verify the Cursor host projection and account pin against this package
+        if: env.CURSOR_READ_CONTRACT_READY == 'true'
+        working-directory: ${{ runner.temp }}/example-publication-host
+        env:
+          MTC_CURSOR_READ_PACKAGE: ${{ github.workspace }}/dist/examples/packages/mtc-cursor-read
+        shell: bash
+        run: |
+          test_name=api::upstreams::models::tests::cursor_catalog_external_component_projection
+          cargo test --locked --all-features --lib "$test_name" -- --ignored --exact | tee "$RUNNER_TEMP/cursor-contract.log"
+          grep -F "test $test_name ... ok" "$RUNNER_TEMP/cursor-contract.log"
+      - name: Load the Codex refresh and forwarding declarations through the official host
         if: env.CODEX_PROVIDER_CONTRACT_READY == 'true'
         working-directory: ${{ runner.temp }}/example-publication-host
         env:

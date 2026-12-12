@@ -7,6 +7,12 @@ import { dirname, join, resolve } from 'node:path';
 // Only this master-reviewed table selects executable inputs, paths and sources.
 // workflow_dispatch accepts its keys, never a path, command, ref or registry.
 const packages = Object.freeze({
+  'cursor-read': {
+    id: 'mtc-cursor-read', directory: 'plugin-sources/cursor-read',
+    source: 'ghcr.io/memeloop-online/mtc-cursor-read',
+    files: ['plugin.json', 'plugin.wasm', 'README.md', 'LICENSE'],
+    cursorCatalog: true,
+  },
   'model-guard': {
     id: 'mtc-model-guard', directory: 'plugin-sources/model-guard',
     source: 'ghcr.io/memeloop-online/memeloop-token-center-example-model-guard',
@@ -112,6 +118,8 @@ function hostContracts(hostDirectory) {
     && rule.properties?.provider_forward?.properties?.provider_id?.const === 'kimi-oauth')
     && contributions.anyOf?.some(rule => rule.properties?.managed_oauth_refresh?.items?.not?.properties?.provider_id?.const === 'kimi-oauth');
   return {
+    cursorRead: properties.upstream_read?.properties?.operations?.const?.length === 1
+      && properties.upstream_read.properties.operations.const[0] === 'model_catalog',
     codexProvider: Boolean(declaresRefresh('openai-codex')
       && forward?.api_version?.const === 'provider-forward-v1'
       && forward.method?.const === 'post' && forward.path?.const === 'host'
@@ -126,6 +134,7 @@ function hostContracts(hostDirectory) {
 
 const publicationHostDirectory = () => join(process.env.RUNNER_TEMP, 'example-publication-host');
 const hostContractFlags = contracts => ({
+  CURSOR_READ_CONTRACT_READY: contracts.cursorRead,
   CODEX_PROVIDER_CONTRACT_READY: contracts.codexProvider,
   KIMI_PROVIDER_V11_CONTRACT_READY: contracts.kimiProviderV11,
   POST_AUTH_CONTEXT_ONLY_READY: contracts.contextOnly,
@@ -137,7 +146,8 @@ function detectHostContracts() {
 }
 
 const contextOnlyAcceptance = 'context_only_model_guard_loads_in_official_host';
-const declaredHostAcceptance = item => item.contextOnly ? contextOnlyAcceptance : item.metadataContract?.acceptance;
+const declaredHostAcceptance = item => item.cursorCatalog ? 'cursor_catalog_external_component_projection'
+  : item.contextOnly ? contextOnlyAcceptance : item.metadataContract?.acceptance;
 
 function requireDeclaredHostAcceptance(item, evidence) {
   const acceptance = declaredHostAcceptance(item);
@@ -176,8 +186,15 @@ function sourceRevision() {
 function validateManifest(item, manifest) {
   assert.equal(manifest.id, item.id);
   assert.match(manifest.version ?? '', /^\d+\.\d+\.\d+$/);
-  assert.equal(manifest.wit_version, '0.2.0');
-  if (item.id === 'mtc-model-guard') {
+  assert.equal(manifest.wit_version, item.cursorCatalog ? '0.3.0' : '0.2.0');
+  if (item.cursorCatalog) {
+    assert.equal(manifest.version, '0.1.0');
+    assert.equal(manifest.wasm, 'plugin.wasm');
+    assert.deepEqual(manifest.capabilities, []);
+    assert.deepEqual(manifest.contributions, {
+      upstream_read: { drivers: ['cursor'], operations: ['model_catalog'] },
+    });
+  } else if (item.id === 'mtc-model-guard') {
     assert.equal(manifest.wasm, 'plugin.wasm');
     assert.deepEqual(manifest.capabilities, []);
     assert.equal(manifest.contributions.traffic_policy, true);
@@ -364,8 +381,13 @@ function candidate() {
 }
 
 function publicationScope(scope, event, eligible) {
-  assert(['all-compatible', 'native-providers'].includes(scope), 'unknown example release scope');
+  assert(['all-compatible', 'native-providers', 'cursor-read'].includes(scope), 'unknown example release scope');
   if (scope === 'all-compatible') return eligible;
+  if (scope === 'cursor-read') {
+    assert.equal(event, 'workflow_dispatch', 'Cursor release requires workflow_dispatch');
+    assert(eligible.includes(scope), 'The pinned host must accept Cursor before signing.');
+    return [scope];
+  }
   assert.equal(event, 'workflow_dispatch', 'native provider release scope requires workflow_dispatch');
   const nativeProviders = ['codex-provider', 'kimi-provider'];
   assert(
@@ -379,6 +401,9 @@ function verifyReleaseScope() {
   // Eligibility is derived from the pinned host by review(). These inputs
   // exercise the release selector without conferring host acceptance.
   const eligible = ['preferred-account', 'kimi-provider', 'model-guard', 'codex-provider'];
+  assert.throws(() => publicationScope('cursor-read', 'workflow_dispatch', eligible), /must accept Cursor/);
+  assert.throws(() => publicationScope('cursor-read', 'pull_request', [...eligible, 'cursor-read']), /requires workflow_dispatch/);
+  assert.deepEqual(publicationScope('cursor-read', 'workflow_dispatch', [...eligible, 'cursor-read']), ['cursor-read']);
   assert.deepEqual(publicationScope('all-compatible', 'pull_request', eligible), eligible);
   assert.deepEqual(publicationScope('native-providers', 'workflow_dispatch', eligible), [
     'codex-provider', 'kimi-provider',
@@ -412,7 +437,7 @@ function review() {
     const manifest = json(join(directory, 'plugin.json'));
     validateManifest(item, manifest);
     const files = packageHashes(item, directory);
-    const contractReady = item.contextOnly ? contracts.contextOnly
+    const contractReady = item.cursorCatalog ? contracts.cursorRead : item.contextOnly ? contracts.contextOnly
       : item.metadataContract ? contracts[item.metadataContract.host] : true;
     const acceptance = declaredHostAcceptance(item);
     if (contractReady) eligible.push(name);
