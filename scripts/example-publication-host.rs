@@ -7,7 +7,7 @@ use memeloop_token_center::{
     plugin::{
         PluginRuntime, memeloop::token_center::types::RequestContext, validate_plugin_package,
     },
-    provider::{OAuthFlowKind, ProviderCatalog, antigravity},
+    provider::{OAuthFlowKind, ProviderCatalog},
     schema::validate_instance,
 };
 use serde_json::{Value, json};
@@ -26,6 +26,9 @@ async fn runtime_from(id: &str, source: PathBuf) -> (tempfile::TempDir, PluginRu
     let package = root.join(id);
     fs::create_dir_all(&package).unwrap();
     fs::copy(source.join("plugin.json"), package.join("plugin.json")).unwrap();
+    if id == "google-antigravity" {
+        fs::copy(source.join("image-wire.json"), package.join("image-wire.json")).unwrap();
+    }
     if manifest.wasm.is_some() {
         fs::copy(source.join("plugin.wasm"), package.join("plugin.wasm")).unwrap();
     }
@@ -68,14 +71,14 @@ fn context() -> RequestContext {
 }
 
 #[tokio::test]
-async fn google_manifest_matches_real_host_catalog_schema_oauth_and_native_image_driver() {
+async fn google_manifest_matches_real_host_catalog_schema_and_oauth() {
     let (_directory, runtime) = runtime("google-antigravity").await;
     assert_eq!(runtime.manifests().len(), 1);
     assert!(runtime.manifests()[0].wasm.is_none());
     let mut catalog = ProviderCatalog::builtins();
     catalog.extend(runtime.provider_types()).unwrap();
     let provider = catalog
-        .get(antigravity::DRIVER)
+        .get("google-antigravity")
         .expect("contribution matches native driver ID");
     assert_eq!(provider.protocols, ["generation"]);
     assert_eq!(provider.modalities, ["image"]);
@@ -88,14 +91,12 @@ async fn google_manifest_matches_real_host_catalog_schema_oauth_and_native_image
     assert_eq!(oauth.poll_url, "https://oauth2.googleapis.com/token");
     assert_eq!(oauth.refresh_url, "https://oauth2.googleapis.com/token");
     let config = json!({
-        "base_url": antigravity::BASE_URL,
-        "control_url": antigravity::CONTROL_URL,
+        "base_url": "https://daily-cloudcode-pa.googleapis.com",
+        "control_url": "https://cloudcode-pa.googleapis.com",
         "network_scope": "public", "project_id": "publication-fixture-project",
         "quota_read_policy": {"max_attempts": 3, "initial_delay_millis": 200, "total_timeout_millis": 20000}
     });
     validate_instance(&provider.config_schema, &config).unwrap();
-    let native = antigravity::Config::from_account(&config).unwrap();
-    assert_eq!(native.project_id, "publication-fixture-project");
     assert!(
         validate_instance(&provider.config_schema, &json!({"network_scope":"private"})).is_err()
     );
@@ -111,23 +112,8 @@ async fn google_manifest_matches_real_host_catalog_schema_oauth_and_native_image
         )
         .is_err()
     );
-    let envelope = antigravity::openai_image_request(
-        "fixture-image-model",
-        &native.project_id,
-        &json!({"prompt":"fixture only; no network request", "n":1, "size":"1024x1024"}),
-    )
-    .unwrap();
-    assert_eq!(envelope["model"], "fixture-image-model");
-    assert_eq!(envelope["project"], native.project_id);
-    assert_eq!(envelope["requestType"], "image_gen");
-    assert!(
-        antigravity::openai_image_request(
-            "fixture-image-model",
-            "publication-fixture-project",
-            &json!({"prompt":"fixture", "n":2}),
-        )
-        .is_err()
-    );
+    // The native image adapter is private. The publication workflow exercises
+    // its mapping and rejection cases through the pinned host's own tests.
 }
 
 #[tokio::test]
