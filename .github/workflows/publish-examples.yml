@@ -200,6 +200,18 @@ jobs:
         run: |
           cp "$GITHUB_WORKSPACE/scripts/example-publication-host.rs" tests/example_publication.rs
           cargo test --locked --all-features --test example_publication
+      - name: Verify the private native image mapping and rejection through the pinned host
+        working-directory: ${{ runner.temp }}/example-publication-host
+        shell: bash
+        run: |
+          for contract in \
+            api::generation::synchronous_entry::tests::antigravity_image_uses_shared_submission_without_retained_replay \
+            provider::antigravity::tests::openai_image_defaults_preserve_supported_mapping \
+            provider::antigravity::tests::openai_image_rejects_unmapped_controls_and_wrong_types
+          do
+            cargo test --locked --all-features --lib "$contract" -- --exact | tee "$RUNNER_TEMP/image-contract.log"
+            grep -F "test $contract ... ok" "$RUNNER_TEMP/image-contract.log"
+          done
       - name: Detect declared plugin contracts in the official host revision
         run: node scripts/example-publication.mjs detect-host-contracts
       - name: Load the exact context-only model guard through the official host
