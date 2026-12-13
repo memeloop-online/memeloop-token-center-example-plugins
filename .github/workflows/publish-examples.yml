@@ -499,7 +499,7 @@ jobs:
   signed-provider-loopback:
     name: Exercise signed provider installs through HTTP and WebSocket loopback
     needs: [verify, publish]
-    if: contains(fromJSON(needs.verify.outputs.publication_packages), 'codex-provider') && contains(fromJSON(needs.verify.outputs.publication_packages), 'kimi-provider')
+    if: contains(needs.verify.outputs.publication_packages, '"codex-provider"') || contains(needs.verify.outputs.publication_packages, '"kimi-provider"')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -509,6 +509,8 @@ jobs:
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_TEST_DEBUG: 0
       MTC_VERIFIED_PROVIDER_ROOT: ${{ github.workspace }}/verified
+      CHECK_CODEX: ${{ contains(needs.verify.outputs.publication_packages, '"codex-provider"') }}
+      CHECK_KIMI: ${{ contains(needs.verify.outputs.publication_packages, '"kimi-provider"') }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -532,10 +534,12 @@ jobs:
           path: host/.plugin-examples
           persist-credentials: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: env.CHECK_CODEX == 'true'
         with:
           name: installed-provider-codex-provider-${{ github.sha }}
           path: verified/codex-provider
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: env.CHECK_KIMI == 'true'
         with:
           name: installed-provider-kimi-provider-${{ github.sha }}
           path: verified/kimi-provider
@@ -543,18 +547,29 @@ jobs:
         with:
           toolchain: 1.95.0
       - name: Require each installed package and each gateway test to run
-        working-directory: host
         run: |
           set -eo pipefail
+          mv host "$RUNNER_TEMP/provider-loopback-host"
+          cd "$RUNNER_TEMP/provider-loopback-host"
           test "$(git rev-parse HEAD)" = "$HOST_SOURCE_REVISION"
-          for id in codex-provider kimi-provider; do
-            cmp "../plugin-sources/$id/plugin.json" "$MTC_VERIFIED_PROVIDER_ROOT/$id/plugin.json"
+          ids=()
+          probes=()
+          if [[ "$CHECK_CODEX" == true ]]; then
+            ids+=(codex-provider)
+            probes+=(missing_forward_snapshot_does_not_send_or_fall_back_to_native
+              websocket_reuses_one_upstream_for_only_new_input_and_settles_each_turn
+              single_line_events_borrow_and_multiline_events_join)
+          fi
+          if [[ "$CHECK_KIMI" == true ]]; then
+            ids+=(kimi-provider)
+            probes+=(pinned_kimi_chat_applies_wire_alias_and_history_before_loopback)
+          fi
+          test "${#ids[@]}" -gt 0
+          for id in "${ids[@]}"; do
+            cmp "$GITHUB_WORKSPACE/plugin-sources/$id/plugin.json" "$MTC_VERIFIED_PROVIDER_ROOT/$id/plugin.json"
             test -s "$MTC_VERIFIED_PROVIDER_ROOT/$id/.mtc-oci-install.json"
           done
-          for probe in missing_forward_snapshot_does_not_send_or_fall_back_to_native \
-            websocket_reuses_one_upstream_for_only_new_input_and_settles_each_turn \
-            pinned_kimi_chat_applies_wire_alias_and_history_before_loopback \
-            single_line_events_borrow_and_multiline_events_join; do
+          for probe in "${probes[@]}"; do
             cargo test --locked --all-features --lib "$probe" -- --test-threads=1 | tee "$RUNNER_TEMP/$probe.log"
             grep -F 'test result: ok. 1 passed; 0 failed;' "$RUNNER_TEMP/$probe.log"
           done
