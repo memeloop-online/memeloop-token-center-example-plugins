@@ -255,12 +255,12 @@ jobs:
         env:
           MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
         run: cargo test --locked --all-features --test example_publication codex_provider_metadata_loads_in_official_host -- --ignored --exact
-      - name: Load both Kimi 1.1 declarations through the official host
-        if: env.KIMI_PROVIDER_V11_CONTRACT_READY == 'true'
+      - name: Load Kimi 1.2 request rules and refresh through the official host
+        if: env.KIMI_PROVIDER_V12_CONTRACT_READY == 'true'
         working-directory: ${{ runner.temp }}/example-publication-host
         env:
           MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
-        run: cargo test --locked --all-features --test example_publication kimi_provider_v11_metadata_loads_in_official_host -- --ignored --exact
+        run: cargo test --locked --all-features --test example_publication kimi_provider_v12_metadata_loads_in_official_host -- --ignored --exact
       - name: Verify quota-routing guest and gateway with native health safety
         working-directory: ${{ runner.temp }}/example-publication-host
         env:

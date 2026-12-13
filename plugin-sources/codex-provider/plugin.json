@@ -1,6 +1,6 @@
 {
   "id": "codex-provider",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "wit_version": "0.2.0",
   "wasm": null,
   "contributions": {
@@ -10,7 +10,16 @@
       "method": "post",
       "decision": "forward",
       "path": "host",
-      "headers": {}
+      "headers": {},
+      "request_rules": {
+        "operation": "omit_response_options",
+        "fields": ["temperature", "top_p", "truncation", "context_management", "generate", "prompt_cache_retention", "prompt_cache_options", "stream_options"]
+      },
+      "websocket": {
+        "protocol": "responses-v2",
+        "beta": "responses_websockets=2026-02-06",
+        "continuation_missing_code": "previous_response_not_found"
+      }
     },
     "managed_oauth_refresh": [
       {

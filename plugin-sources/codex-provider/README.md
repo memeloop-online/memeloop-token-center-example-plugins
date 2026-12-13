@@ -10,7 +10,9 @@ Install only by a verified OCI digest, with a host and official installer that
 support both declarations. Installing a package does not bind any account.
 The `managed-oauth-refresh-v1` binding remains independent of forwarding.
 
-Version 1.1 adds a `provider-forward-v1` plan. On a host supporting Codex
+Version 1.2 declares which optional Responses fields to omit on HTTP requests
+and the Responses v2 WebSocket negotiation and continuation error metadata.
+The host always enforces privacy and token reservations. On a host supporting Codex
 forwarding, a global operator can bind `config.provider_forward` to the exact
 `package_id` and `package_digest` or remove it with `null`. The plan approves
 the host-selected Responses POST before HTTP dispatch or WebSocket adaptation.

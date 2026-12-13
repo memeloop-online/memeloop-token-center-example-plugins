@@ -1,6 +1,6 @@
 {
   "id": "kimi-provider",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "wit_version": "0.2.0",
   "wasm": null,
   "contributions": {
@@ -10,6 +10,11 @@
       "method": "post",
       "decision": "forward",
       "path": "host",
+      "request_rules": {
+        "operation": "repair_chat_history",
+        "infer_unique_tool_id": true,
+        "reuse_previous_reasoning": true
+      },
       "headers": {
         "user-agent": "memeloop-token-center/0.1.6",
         "x-msh-platform": "MemeLoop",

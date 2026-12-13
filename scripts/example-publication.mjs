@@ -39,7 +39,7 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-codex-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.1.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'codexProvider',
+      version: '1.2.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'codexProvider',
       acceptance: 'codex_provider_metadata_loads_in_official_host',
     },
   },
@@ -48,8 +48,8 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-kimi-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.1.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'kimiProviderV11',
-      acceptance: 'kimi_provider_v11_metadata_loads_in_official_host',
+      version: '1.2.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'kimiProviderV12',
+      acceptance: 'kimi_provider_v12_metadata_loads_in_official_host',
     },
   },
   'policy-rewrite': {
@@ -114,6 +114,8 @@ function hostContracts(hostDirectory) {
     && (refresh.provider_id?.const === provider || refresh.provider_id?.enum?.includes(provider));
   const forward = properties.provider_forward?.properties;
   const refusal = forward?.concurrency_refusal;
+  const supportsOperation = operation => forward?.request_rules?.oneOf?.some(
+    rule => rule.properties?.operation?.const === operation && rule.additionalProperties === false);
   const kimiOwnForward = contributions.anyOf?.some(rule => rule.required?.includes('provider_forward')
     && rule.properties?.provider_forward?.properties?.provider_id?.const === 'kimi-oauth')
     && contributions.anyOf?.some(rule => rule.properties?.managed_oauth_refresh?.items?.not?.properties?.provider_id?.const === 'kimi-oauth');
@@ -121,10 +123,13 @@ function hostContracts(hostDirectory) {
     cursorRead: properties.upstream_read?.properties?.operations?.const?.length === 1
       && properties.upstream_read.properties.operations.const[0] === 'model_catalog',
     codexProvider: Boolean(declaresRefresh('openai-codex')
+      && supportsOperation('omit_response_options')
+      && forward?.websocket?.properties?.protocol?.const === 'responses-v2'
       && forward?.api_version?.const === 'provider-forward-v1'
       && forward.method?.const === 'post' && forward.path?.const === 'host'
       && forward.decision?.const === 'forward' && forward.headers?.type === 'object'),
-    kimiProviderV11: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
+    kimiProviderV12: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
+      && supportsOperation('repair_chat_history')
       && forward?.api_version?.const === 'provider-forward-v1'
       && refusal?.additionalProperties === false
       && ['type', 'message'].every(key => refusal.required?.includes(key) && refusal.properties?.[key]?.type === 'string')),
@@ -136,7 +141,7 @@ const publicationHostDirectory = () => join(process.env.RUNNER_TEMP, 'example-pu
 const hostContractFlags = contracts => ({
   CURSOR_READ_CONTRACT_READY: contracts.cursorRead,
   CODEX_PROVIDER_CONTRACT_READY: contracts.codexProvider,
-  KIMI_PROVIDER_V11_CONTRACT_READY: contracts.kimiProviderV11,
+  KIMI_PROVIDER_V12_CONTRACT_READY: contracts.kimiProviderV12,
   POST_AUTH_CONTEXT_ONLY_READY: contracts.contextOnly,
 });
 
@@ -231,6 +236,14 @@ function validateManifest(item, manifest) {
       assert.deepEqual(forward, {
         provider_id: 'openai-codex', api_version: 'provider-forward-v1',
         method: 'post', decision: 'forward', path: 'host', headers: {},
+        request_rules: {
+          operation: 'omit_response_options',
+          fields: ['temperature', 'top_p', 'truncation', 'context_management', 'generate', 'prompt_cache_retention', 'prompt_cache_options', 'stream_options'],
+        },
+        websocket: {
+          protocol: 'responses-v2', beta: 'responses_websockets=2026-02-06',
+          continuation_missing_code: 'previous_response_not_found',
+        },
       });
     } else {
       assert.deepEqual(refresh, [{
@@ -240,6 +253,7 @@ function validateManifest(item, manifest) {
       }]);
       assert.deepEqual(forward, {
         provider_id: 'kimi-oauth', api_version: 'provider-forward-v1', method: 'post', decision: 'forward', path: 'host',
+        request_rules: { operation: 'repair_chat_history', infer_unique_tool_id: true, reuse_previous_reasoning: true },
         headers: {
           'user-agent': 'memeloop-token-center/0.1.6', 'x-msh-platform': 'MemeLoop', 'x-msh-version': '0.1.6',
           'x-msh-device-name': 'memeloop-token-center', 'x-msh-device-model': 'Linux',
