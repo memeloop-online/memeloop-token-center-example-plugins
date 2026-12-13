@@ -130,6 +130,8 @@ function hostContracts(hostDirectory) {
       && forward.decision?.const === 'forward' && forward.headers?.type === 'object'),
     kimiProviderV12: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
       && supportsOperation('repair_chat_history')
+      && forward.request_rules.oneOf.some(rule => rule.required?.includes('model_aliases')
+        && rule.properties?.model_aliases?.additionalProperties === false)
       && forward?.api_version?.const === 'provider-forward-v1'
       && refusal?.additionalProperties === false
       && ['type', 'message'].every(key => refusal.required?.includes(key) && refusal.properties?.[key]?.type === 'string')),
@@ -253,7 +255,13 @@ function validateManifest(item, manifest) {
       }]);
       assert.deepEqual(forward, {
         provider_id: 'kimi-oauth', api_version: 'provider-forward-v1', method: 'post', decision: 'forward', path: 'host',
-        request_rules: { operation: 'repair_chat_history', infer_unique_tool_id: true, reuse_previous_reasoning: true },
+        request_rules: {
+          operation: 'repair_chat_history', infer_unique_tool_id: true, reuse_previous_reasoning: true,
+          model_aliases: {
+            'k2.7-code': 'kimi-for-coding', 'for-coding': 'kimi-for-coding',
+            'k2.7-code-highspeed': 'kimi-for-coding-highspeed', 'for-coding-highspeed': 'kimi-for-coding-highspeed',
+          },
+        },
         headers: {
           'user-agent': 'memeloop-token-center/0.1.6', 'x-msh-platform': 'MemeLoop', 'x-msh-version': '0.1.6',
           'x-msh-device-name': 'memeloop-token-center', 'x-msh-device-model': 'Linux',

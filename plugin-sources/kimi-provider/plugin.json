@@ -13,7 +13,13 @@
       "request_rules": {
         "operation": "repair_chat_history",
         "infer_unique_tool_id": true,
-        "reuse_previous_reasoning": true
+        "reuse_previous_reasoning": true,
+        "model_aliases": {
+          "k2.7-code": "kimi-for-coding",
+          "for-coding": "kimi-for-coding",
+          "k2.7-code-highspeed": "kimi-for-coding-highspeed",
+          "for-coding-highspeed": "kimi-for-coding-highspeed"
+        }
       },
       "headers": {
         "user-agent": "memeloop-token-center/0.1.6",

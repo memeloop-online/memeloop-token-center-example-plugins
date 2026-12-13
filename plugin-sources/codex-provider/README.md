@@ -12,7 +12,9 @@ The `managed-oauth-refresh-v1` binding remains independent of forwarding.
 
 Version 1.2 declares which optional Responses fields to omit on HTTP requests
 and the Responses v2 WebSocket negotiation and continuation error metadata.
-The host always enforces privacy and token reservations. On a host supporting Codex
+The HTTP omission policy cannot relax host privacy or token reservations.
+A POST-only 1.1 binding cannot authorize an upgrade on a host requiring
+explicit WebSocket permission. On a host supporting Codex
 forwarding, a global operator can bind `config.provider_forward` to the exact
 `package_id` and `package_digest` or remove it with `null`. The plan approves
 the host-selected Responses POST before HTTP dispatch or WebSocket adaptation.
