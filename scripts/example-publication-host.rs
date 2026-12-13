@@ -484,12 +484,20 @@ async fn load_metadata_only_provider(id: &str) -> Value {
 #[ignore = "requires the official host and installer with both Codex metadata contracts"]
 async fn codex_provider_metadata_loads_in_official_host() {
     let parsed = load_metadata_only_provider("codex-provider").await;
-    assert_eq!(parsed["version"], "1.1.0");
+    assert_eq!(parsed["version"], "1.2.0");
     assert_eq!(
         parsed["contributions"]["provider_forward"],
         serde_json::json!({
             "provider_id": "openai-codex", "api_version": "provider-forward-v1",
-            "method": "post", "decision": "forward", "path": "host", "headers": {}
+            "method": "post", "decision": "forward", "path": "host", "headers": {},
+            "request_rules": {
+                "operation":"omit_response_options",
+                "fields":["temperature","top_p","truncation","context_management","generate","prompt_cache_retention","prompt_cache_options","stream_options"]
+            },
+            "websocket": {
+                "protocol":"responses-v2","beta":"responses_websockets=2026-02-06",
+                "continuation_missing_code":"previous_response_not_found"
+            }
         })
     );
     assert_eq!(
@@ -499,14 +507,14 @@ async fn codex_provider_metadata_loads_in_official_host() {
 }
 
 #[tokio::test]
-#[ignore = "requires the official host and installer with both Kimi 1.1 contracts"]
-async fn kimi_provider_v11_metadata_loads_in_official_host() {
+#[ignore = "requires the official host and installer with Kimi request rules"]
+async fn kimi_provider_v12_metadata_loads_in_official_host() {
     let id = "kimi-provider";
     let root = PathBuf::from(std::env::var("MTC_EXAMPLE_PUBLICATION_ROOT").unwrap());
     let assembled: Value =
         serde_json::from_slice(&fs::read(root.join(id).join("plugin.json")).unwrap()).unwrap();
     let parsed = load_metadata_only_provider(id).await;
-    assert_eq!(parsed["version"], "1.1.0");
+    assert_eq!(parsed["version"], "1.2.0");
     for key in ["provider_forward", "managed_oauth_refresh"] {
         assert_eq!(
             parsed["contributions"][key],

@@ -1,5 +1,11 @@
 # Kimi provider
 
+Version 1.2 enables inference of a missing tool result ID for one pending call
+and reuse of prior reasoning within the same Chat history. The host applies
+these rules locally, including after a Responses-to-Chat conversion.
+The signed alias table authorizes wire spellings for the standard and high-speed
+coding tiers separately. It cannot redirect a request to another priced model.
+
 The package supplies the static request headers, the exact Kimi concurrency
 refusal pattern, and the OAuth refresh form for `kimi-oauth` accounts. It has no
 Wasm component. The host owns credentials, device identity, destinations,

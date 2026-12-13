@@ -255,12 +255,12 @@ jobs:
         env:
           MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
         run: cargo test --locked --all-features --test example_publication codex_provider_metadata_loads_in_official_host -- --ignored --exact
-      - name: Load both Kimi 1.1 declarations through the official host
-        if: env.KIMI_PROVIDER_V11_CONTRACT_READY == 'true'
+      - name: Load Kimi 1.2 request rules and refresh through the official host
+        if: env.KIMI_PROVIDER_V12_CONTRACT_READY == 'true'
         working-directory: ${{ runner.temp }}/example-publication-host
         env:
           MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
-        run: cargo test --locked --all-features --test example_publication kimi_provider_v11_metadata_loads_in_official_host -- --ignored --exact
+        run: cargo test --locked --all-features --test example_publication kimi_provider_v12_metadata_loads_in_official_host -- --ignored --exact
       - name: Verify quota-routing guest and gateway with native health safety
         working-directory: ${{ runner.temp }}/example-publication-host
         env:
@@ -468,6 +468,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/publish-release-descriptor.mjs
+      - name: Preserve verified provider directories for isolated gateway tests
+        if: matrix.package == 'codex-provider' || matrix.package == 'kimi-provider'
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4
+        with:
+          name: installed-provider-${{ matrix.package }}-${{ github.sha }}
+          path: ${{ runner.temp }}/plugin-install/${{ matrix.package }}/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
       - name: Preserve digest, signature, clean-install receipt and exact package
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4
         with:
@@ -486,3 +495,81 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 90
+
+  signed-provider-loopback:
+    name: Exercise signed provider installs through HTTP and WebSocket loopback
+    needs: [verify, publish]
+    if: contains(needs.verify.outputs.publication_packages, '"codex-provider"') || contains(needs.verify.outputs.publication_packages, '"kimi-provider"')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+      MTC_VERIFIED_PROVIDER_ROOT: ${{ github.workspace }}/verified
+      CHECK_CODEX: ${{ contains(needs.verify.outputs.publication_packages, '"codex-provider"') }}
+      CHECK_KIMI: ${{ contains(needs.verify.outputs.publication_packages, '"kimi-provider"') }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Resolve the same trusted host used by the installer
+        run: |
+          node -e 'const pins = require("./release/examples-installer-trust.json");
+            if (pins.host_source_revision !== pins.installer_source_revision || !/^[0-9a-f]{40}$/.test(pins.host_source_revision)) process.exit(1);
+            console.log(`HOST_SOURCE_REVISION=${pins.host_source_revision}`);
+            console.log(`HOST_FIXTURE_REVISION=${pins.host_fixture_revision}`)' >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: memeloop-online/memeloop-token-center
+          ref: ${{ env.HOST_SOURCE_REVISION }}
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: memeloop-online/memeloop-token-center-example-plugins
+          ref: ${{ env.HOST_FIXTURE_REVISION }}
+          path: host/.plugin-examples
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: env.CHECK_CODEX == 'true'
+        with:
+          name: installed-provider-codex-provider-${{ github.sha }}
+          path: verified/codex-provider
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: env.CHECK_KIMI == 'true'
+        with:
+          name: installed-provider-kimi-provider-${{ github.sha }}
+          path: verified/kimi-provider
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.95.0
+      - name: Require each installed package and each gateway test to run
+        run: |
+          set -eo pipefail
+          mv host "$RUNNER_TEMP/provider-loopback-host"
+          cd "$RUNNER_TEMP/provider-loopback-host"
+          test "$(git rev-parse HEAD)" = "$HOST_SOURCE_REVISION"
+          ids=()
+          probes=()
+          if [[ "$CHECK_CODEX" == true ]]; then
+            ids+=(codex-provider)
+            probes+=(missing_forward_snapshot_does_not_send_or_fall_back_to_native
+              websocket_reuses_one_upstream_for_only_new_input_and_settles_each_turn
+              single_line_events_borrow_and_multiline_events_join)
+          fi
+          if [[ "$CHECK_KIMI" == true ]]; then
+            ids+=(kimi-provider)
+            probes+=(pinned_kimi_chat_applies_wire_alias_and_history_before_loopback)
+          fi
+          test "${#ids[@]}" -gt 0
+          for id in "${ids[@]}"; do
+            cmp "$GITHUB_WORKSPACE/plugin-sources/$id/plugin.json" "$MTC_VERIFIED_PROVIDER_ROOT/$id/plugin.json"
+            test -s "$MTC_VERIFIED_PROVIDER_ROOT/$id/.mtc-oci-install.json"
+          done
+          for probe in "${probes[@]}"; do
+            cargo test --locked --all-features --lib "$probe" -- --test-threads=1 | tee "$RUNNER_TEMP/$probe.log"
+            grep -F 'test result: ok. 1 passed; 0 failed;' "$RUNNER_TEMP/$probe.log"
+          done
