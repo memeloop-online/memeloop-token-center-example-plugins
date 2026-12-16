@@ -41,13 +41,16 @@ Removing the grant stops future scheduled batches without deleting snapshots.
    privately. On conflict, reload and reconcile before resuming.
 4. Synchronize affected catalogs after a credential generation change. Confirm
    successful snapshots and forwarding/refresh pins before routing traffic.
-   Set `MTC_REQUIRED_MODEL_CATALOG_DRIVERS=openai-codex` on the new worker
-   before startup. The worker must refuse readiness without the active grant.
+   Before rolling workers, compare the active head at `GET /internal/v1/plugin-runtime`
+   with the approved publication receipt and confirm that the inventory contains
+   `codex-provider` 1.3.0 at `NEW`. Stop the rollout on a missing or different
+   revision. `MTC_REQUIRED_MODEL_CATALOG_DRIVERS=openai-codex` enables an alert
+   for a missing grant; it does not prevent unrelated worker or API duties.
    Verify a scheduled attempt before retiring the previous deployment.
 5. To roll back, drain the affected paths, restore the `OLD` grant on the
    migration-capable control plane, reverse `OLD` and `NEW` in step 3 using
    current revisions, and repeat the snapshot checks. Restore the previous
-   worker and host together; do not run the new guarded worker on 1.2.0.
+   worker and host together; 1.2.0 does not declare periodic catalog discovery.
 
 Version 1.2 declares which optional Responses fields to omit on HTTP requests
 and the Responses v2 WebSocket negotiation and continuation error metadata.
