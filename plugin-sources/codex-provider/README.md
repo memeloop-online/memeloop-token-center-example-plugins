@@ -7,8 +7,16 @@ under the same account generation checks. The package has no component and does
 not receive tokens or request bodies.
 
 Install only by a verified OCI digest, with a host and official installer that
-support both declarations. Installing a package does not bind any account.
+support all declarations. Installing a package does not bind any account.
 The `managed-oauth-refresh-v1` binding remains independent of forwarding.
+
+Version 1.3 declares `model-catalog-refresh-v1`. Activating the verified
+package schedules host discovery for all active `openai-codex` accounts,
+including existing accounts. No account credential or catalog data enters
+the package. Existing snapshots, attempt timestamps and leases stay in place.
+Activate the new package with the supporting host before enabling its worker.
+Removing the grant stops future scheduled batches without deleting snapshots.
+Update separate forwarding and refresh digest pins when replacing a package.
 
 Version 1.2 declares which optional Responses fields to omit on HTTP requests
 and the Responses v2 WebSocket negotiation and continuation error metadata.

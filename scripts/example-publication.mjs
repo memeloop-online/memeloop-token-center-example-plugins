@@ -39,7 +39,7 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-codex-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.2.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'codexProvider',
+      version: '1.3.0', keys: ['managed_oauth_refresh', 'model_catalog_refresh', 'provider_forward'], host: 'codexProvider',
       acceptance: 'codex_provider_metadata_loads_in_official_host',
     },
   },
@@ -123,6 +123,7 @@ function hostContracts(hostDirectory) {
     cursorRead: properties.upstream_read?.properties?.operations?.const?.length === 1
       && properties.upstream_read.properties.operations.const[0] === 'model_catalog',
     codexProvider: Boolean(declaresRefresh('openai-codex')
+      && properties.model_catalog_refresh?.properties?.api_version?.const === 'model-catalog-refresh-v1'
       && supportsOperation('omit_response_options')
       && forward?.websocket?.properties?.protocol?.const === 'responses-v2'
       && forward?.api_version?.const === 'provider-forward-v1'
@@ -233,6 +234,9 @@ function validateManifest(item, manifest) {
     const { managed_oauth_refresh: refresh, provider_forward: forward } = manifest.contributions;
     assert(Array.isArray(refresh) && refresh.length === 1);
     if (item.id === 'codex-provider') {
+      assert.deepEqual(manifest.contributions.model_catalog_refresh, {
+        provider_id: 'openai-codex', api_version: 'model-catalog-refresh-v1',
+      });
       assert.equal(refresh[0].provider_id, 'openai-codex');
       assert.equal(refresh[0].api_version, 'managed-oauth-refresh-v1');
       assert.deepEqual(forward, {
