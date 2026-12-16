@@ -16,7 +16,38 @@ including existing accounts. No account credential or catalog data enters
 the package. Existing snapshots, attempt timestamps and leases stay in place.
 Activate the new package with the supporting host before enabling its worker.
 Removing the grant stops future scheduled batches without deleting snapshots.
-Update separate forwarding and refresh digest pins when replacing a package.
+
+## Upgrade and rollback
+
+1. Keep the signed `codex-provider` 1.2.0 reference (`OLD`) and the verified
+   1.3.0 reference (`NEW`) in a private change record. Both must be immutable
+   OCI digests from `ghcr.io/memeloop-online/mtc-codex-provider`. Require a
+   trusted host and installer with `model-catalog-refresh-v1` support and the
+   official host acceptance receipt before switching. Never substitute a tag.
+2. Stage the new control plane with application plugin revisions enabled.
+   Drain affected forwarding traffic and OAuth work before changing the active
+   grant. Wait for in-flight refresh receipts to finish. Keep the previous
+   inventory available for rollback. Activate the verified `NEW` grant.
+3. For each account with a refresh pin to `OLD`, use the global provider
+   operator's `PUT /internal/v1/upstreams/{id}` with the current name, tenant
+   external ID and `expected_updated_at`. Omit `config`. Set
+   `oauth_refresh_binding` to `package_id=codex-provider`,
+   `recipe_id=codex-refresh-v1`, `package_digest=NEW`,
+   `migrate_from_digest=OLD` and the current `expected_credential_generation`.
+   This replaces both existing same-package pins in one transaction. An account
+   with only forwarding uses the ordinary complete configuration update with
+   `config.provider_forward.package_digest=NEW`; never add a missing grant.
+   Unbound accounts need no write. Check receipts and save the new revisions
+   privately. On conflict, reload and reconcile before resuming.
+4. Synchronize affected catalogs after a credential generation change. Confirm
+   successful snapshots and forwarding/refresh pins before routing traffic.
+   Set `MTC_REQUIRED_MODEL_CATALOG_DRIVERS=openai-codex` on the new worker
+   before startup. The worker must refuse readiness without the active grant.
+   Verify a scheduled attempt before retiring the previous deployment.
+5. To roll back, drain the affected paths, restore the `OLD` grant on the
+   migration-capable control plane, reverse `OLD` and `NEW` in step 3 using
+   current revisions, and repeat the snapshot checks. Restore the previous
+   worker and host together; do not run the new guarded worker on 1.2.0.
 
 Version 1.2 declares which optional Responses fields to omit on HTTP requests
 and the Responses v2 WebSocket negotiation and continuation error metadata.
