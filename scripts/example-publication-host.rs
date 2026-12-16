@@ -484,7 +484,14 @@ async fn load_metadata_only_provider(id: &str) -> Value {
 #[ignore = "requires the official host and installer with both Codex metadata contracts"]
 async fn codex_provider_metadata_loads_in_official_host() {
     let parsed = load_metadata_only_provider("codex-provider").await;
-    assert_eq!(parsed["version"], "1.2.0");
+    assert_eq!(parsed["version"], "1.3.0");
+    assert_eq!(
+        parsed["contributions"]["model_catalog_refresh"],
+        serde_json::json!({
+            "provider_id": "openai-codex",
+            "api_version": "model-catalog-refresh-v1"
+        })
+    );
     assert_eq!(
         parsed["contributions"]["provider_forward"],
         serde_json::json!({
