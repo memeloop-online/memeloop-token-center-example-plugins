@@ -142,7 +142,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Install checksum-pinned component tooling
         run: |
-          curl --fail --location --retry 3 --max-time 120 \
+          curl --fail --location --retry 3 --retry-all-errors --max-time 120 \
             https://github.com/bytecodealliance/wasm-tools/releases/download/v1.252.0/wasm-tools-1.252.0-x86_64-linux.tar.gz \
             --output "$RUNNER_TEMP/wasm-tools.tar.gz"
           echo '097b1181d5b2bc3f2ebc44b4e72edf18308902023f1f1483a1a7dc1268ea988d  '"$RUNNER_TEMP/wasm-tools.tar.gz" | sha256sum --check
@@ -184,7 +184,7 @@ jobs:
           wasm-tools validate --features component-model "$RUNNER_TEMP/example-components/policy-rewrite.wasm"
           node scripts/example-publication.mjs candidate
           # Exact signed release's component, only for synthetic CI reproduction.
-          curl --fail --location --retry 3 --max-time 120 \
+          curl --fail --location --retry 3 --retry-all-errors --max-time 120 \
             https://raw.githubusercontent.com/memeloop-online/memeloop-token-center-example-plugins/5a3cbcae186e90b63929cde518e29e6c86aac54b/examples/plugins/policy-rewrite/plugin.wasm \
             --output "$RUNNER_TEMP/example-components/policy-rewrite-before-growth.wasm"
           echo '99a31075d093d288367f0efd223c7a1b65c92d3dc79fb73fce765235d290992d  '"$RUNNER_TEMP/example-components/policy-rewrite-before-growth.wasm" | sha256sum --check
@@ -240,14 +240,14 @@ jobs:
         env:
           MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
         run: cargo test --locked --all-features --test example_publication context_only_model_guard_loads_in_official_host -- --ignored --exact
-      - name: Verify the Cursor host projection and account pin against this package
+      - name: Verify the Cursor catalog fields and account pin against this package
         if: env.CURSOR_READ_CONTRACT_READY == 'true'
         working-directory: ${{ runner.temp }}/example-publication-host
         env:
           MTC_CURSOR_READ_PACKAGE: ${{ github.workspace }}/dist/examples/packages/mtc-cursor-read
         shell: bash
         run: |
-          test_name=api::upstreams::models::tests::cursor_catalog_external_component_projection
+          test_name=api::upstreams::models::tests::cursor_catalog_external_component_fields
           cargo test --locked --all-features --lib "$test_name" -- --ignored --exact | tee "$RUNNER_TEMP/cursor-contract.log"
           grep -F "test $test_name ... ok" "$RUNNER_TEMP/cursor-contract.log"
       - name: Load the Codex refresh and forwarding declarations through the official host

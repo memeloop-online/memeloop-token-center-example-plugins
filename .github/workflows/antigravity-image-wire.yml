@@ -41,6 +41,12 @@ jobs:
           cd "$RUNNER_TEMP/antigravity-contract-host"
           cargo test --locked --lib plugin_image_uses_shared_submission_without_retained_replay
           cargo test --locked --lib signed_manifest_projection_stays_stable_and_detects_asset_changes
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: memeloop-online/memeloop-token-center
+          ref: b33a83db65035a196157958d30c81e62b8985493
+          path: .old-host
+          persist-credentials: false
       - name: Verify old activation and candidate pin against one database
         env:
           MTC_IMAGE_WIRE_PACKAGE: ${{ github.workspace }}/plugin-sources/google-antigravity
@@ -48,9 +54,7 @@ jobs:
         run: |
           mkdir -p "$MTC_UPGRADE_ROOT"
           HOST="$RUNNER_TEMP/antigravity-contract-host"
-          OLD=b33a83db65035a196157958d30c81e62b8985493
-          git -C "$HOST" fetch --depth=1 origin "$OLD"
-          git -C "$HOST" worktree add "$RUNNER_TEMP/antigravity-old-host" "$OLD"
+          mv .old-host "$RUNNER_TEMP/antigravity-old-host"
           for CHECKOUT in "$HOST" "$RUNNER_TEMP/antigravity-old-host"; do
             cp scripts/antigravity-upgrade-contract.rs "$CHECKOUT/src/plugin/application/upgrade_contract_fixture.rs"
             printf '\n#[cfg(test)]\nmod upgrade_contract_fixture;\n' >> "$CHECKOUT/src/plugin/application.rs"

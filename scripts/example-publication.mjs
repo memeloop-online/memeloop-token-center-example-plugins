@@ -163,7 +163,7 @@ function detectHostContracts() {
 }
 
 const contextOnlyAcceptance = 'context_only_model_guard_loads_in_official_host';
-const declaredHostAcceptance = item => item.cursorCatalog ? 'cursor_catalog_external_component_projection'
+const declaredHostAcceptance = item => item.cursorCatalog ? 'cursor_catalog_external_component_fields'
   : item.contextOnly ? contextOnlyAcceptance : item.metadataContract?.acceptance;
 
 function requireDeclaredHostAcceptance(item, evidence) {
