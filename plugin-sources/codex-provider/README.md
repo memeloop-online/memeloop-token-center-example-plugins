@@ -7,7 +7,9 @@ under the same account generation checks. The package has no component and does
 not receive tokens or request bodies.
 
 Install only by a verified OCI digest, with a host and official installer that
-support all declarations. Installing a package does not bind any account.
+support all declarations. Installing a package does not rewrite accounts.
+The 1.4 device recipe binds new logins at creation. Previously unbound native
+accounts adopt the sole approved device recipe on successful refresh.
 The `managed-oauth-refresh-v1` binding remains independent of forwarding.
 
 Version 1.3 declares `model-catalog-refresh-v1`. Activating the verified
@@ -29,7 +31,13 @@ the current authenticated WebSocket. No per-frame component call is needed.
    OCI digests from `ghcr.io/memeloop-online/mtc-codex-provider`. Require a
    trusted host and installer with `model-catalog-refresh-v1` support and the
    official host acceptance receipt before switching. Never substitute a tag.
-2. Stage the new control plane with application plugin revisions enabled.
+2. Stop admitting new device logins before changing the host or grant.
+   Keep the current worker, host and package together while pending sessions
+   finish or expire. Allow ready sessions to commit through the same worker,
+   even after the user-code deadline. Confirm every ready session is consumed
+   or terminal and every pending session has completed or expired. Resolve
+   unknown exchanges without resending the code. Do not switch with a backlog.
+   Stage the new control plane with application plugin revisions enabled.
    Drain affected forwarding traffic and OAuth work before changing the active
    grant. Wait for in-flight refresh receipts to finish. Keep the previous
    inventory available for rollback. Activate the verified `NEW` grant.
@@ -39,12 +47,13 @@ the current authenticated WebSocket. No per-frame component call is needed.
    `oauth_refresh_binding` to `package_id=codex-provider`,
    `recipe_id=codex-refresh-v1`, `package_digest=NEW`,
    `migrate_from_digest=OLD` and the current `expected_credential_generation`.
-   This replaces both existing same-package pins in one transaction. An account
+   This replaces both existing same-package pins in one transaction without
+   changing the credential generation, token material or proxy. An account
    with only forwarding uses the ordinary complete configuration update with
    `config.provider_forward.package_digest=NEW`; never add a missing grant.
    Unbound accounts need no write. Check receipts and save the new revisions
    privately. On conflict, reload and reconcile before resuming.
-4. Synchronize affected catalogs after a credential generation change. Confirm
+4. Check that migrated generations and proxy metadata are unchanged. Confirm
    successful snapshots and forwarding/refresh pins before routing traffic.
    Before rolling workers, compare the active head at `GET /internal/v1/plugin-runtime`
    with the approved publication receipt and confirm that the inventory contains
@@ -55,7 +64,8 @@ the current authenticated WebSocket. No per-frame component call is needed.
 5. To roll back, drain the affected paths, restore the `OLD` grant on the
    migration-capable control plane, reverse `OLD` and `NEW` in step 3 using
    current revisions, and repeat the snapshot checks. Restore the previous
-   worker and host together; 1.3.0 does not declare the control mapping.
+   worker and host together before reopening logins; 1.3.0 does not declare
+   the device recipe or the control mapping.
 
 Version 1.2 declares which optional Responses fields to omit on HTTP requests
 and the Responses v2 WebSocket negotiation and continuation error metadata.
@@ -66,4 +76,4 @@ forwarding, a global operator can bind `config.provider_forward` to the exact
 `package_id` and `package_digest` or remove it with `null`. The plan approves
 the host-selected Responses POST before HTTP dispatch or WebSocket adaptation.
 The host owns the upgrade, request identity, session, authorization, payload,
-retry and accounting. No static headers are added. Device login is unchanged.
+retry and accounting. No static headers are added.
