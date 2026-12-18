@@ -142,7 +142,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Install checksum-pinned component tooling
         run: |
-          curl --fail --location --retry 3 --max-time 120 \
+          curl --fail --location --retry 3 --retry-all-errors --max-time 120 \
             https://github.com/bytecodealliance/wasm-tools/releases/download/v1.252.0/wasm-tools-1.252.0-x86_64-linux.tar.gz \
             --output "$RUNNER_TEMP/wasm-tools.tar.gz"
           echo '097b1181d5b2bc3f2ebc44b4e72edf18308902023f1f1483a1a7dc1268ea988d  '"$RUNNER_TEMP/wasm-tools.tar.gz" | sha256sum --check
@@ -184,7 +184,7 @@ jobs:
           wasm-tools validate --features component-model "$RUNNER_TEMP/example-components/policy-rewrite.wasm"
           node scripts/example-publication.mjs candidate
           # Exact signed release's component, only for synthetic CI reproduction.
-          curl --fail --location --retry 3 --max-time 120 \
+          curl --fail --location --retry 3 --retry-all-errors --max-time 120 \
             https://raw.githubusercontent.com/memeloop-online/memeloop-token-center-example-plugins/5a3cbcae186e90b63929cde518e29e6c86aac54b/examples/plugins/policy-rewrite/plugin.wasm \
             --output "$RUNNER_TEMP/example-components/policy-rewrite-before-growth.wasm"
           echo '99a31075d093d288367f0efd223c7a1b65c92d3dc79fb73fce765235d290992d  '"$RUNNER_TEMP/example-components/policy-rewrite-before-growth.wasm" | sha256sum --check
