@@ -8,7 +8,11 @@ default. Exact total or monthly labels are classification rules, not a promise
 that those windows exist. An explicit one-month window uses the supplier's reset,
 never a fixed number of days. Missing allowances stay unknown. Updating the
 account's verified forwarding digest selects the mapping; it grants no extra
-network access.
+network destinations. The signed mapping opts eligible accounts into background
+quota refresh even without a routing strategy. Only explicitly exhausted totals
+or calendar months with no conflicting scope can lower account preference.
+The host retains exhausted accounts as fallbacks and expires this ordering with
+the observation or supplier reset.
 
 Version 1.2 enables inference of a missing tool result ID for one pending call
 and reuse of prior reasoning within the same Chat history. The host applies

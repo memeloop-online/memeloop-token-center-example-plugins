@@ -140,7 +140,7 @@ function hostContracts(hostDirectory) {
       && forward.decision?.const === 'forward' && forward.headers?.type === 'object'),
     kimiProviderV13: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
       && forward?.quota_windows?.additionalProperties === false
-      && ['summary', 'windows', 'detail', 'summary_seconds', 'duration_unit_seconds', 'total_labels', 'calendar_month_labels']
+      && ['summary', 'windows', 'detail', 'summary_seconds', 'duration_unit_seconds', 'account_wide_totals', 'total_labels', 'calendar_month_labels']
         .every(key => forward.quota_windows.required?.includes(key))
       && supportsOperation('repair_chat_history')
       && forward.request_rules.oneOf.some(rule => rule.required?.includes('model_aliases')
@@ -295,7 +295,7 @@ function validateManifest(item, manifest) {
         },
         quota_windows: {
           summary: 'usage', windows: 'limits', detail: 'detail',
-          summary_seconds: 604800, duration_unit_seconds: 60,
+          summary_seconds: 604800, duration_unit_seconds: 60, account_wide_totals: true,
           total_labels: ['total', 'total limit', 'total quota', 'total usage', '总量', '总额度', '总使用量'],
           calendar_month_labels: ['monthly', 'monthly limit', 'monthly quota', '月额度', '每月额度'],
         },
