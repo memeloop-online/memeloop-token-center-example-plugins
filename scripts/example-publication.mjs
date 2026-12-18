@@ -296,7 +296,7 @@ function validateManifest(item, manifest) {
         quota_windows: {
           summary: 'usage', windows: 'limits', detail: 'detail',
           summary_seconds: 604800, duration_unit_seconds: 60,
-          total_labels: ['total', 'total limit', 'total quota', '总量', '总额度'],
+          total_labels: ['total', 'total limit', 'total quota', 'total usage', '总量', '总额度', '总使用量'],
           calendar_month_labels: ['monthly', 'monthly limit', 'monthly quota', '月额度', '每月额度'],
         },
         concurrency_refusal: {
@@ -496,6 +496,9 @@ function review() {
       : item.metadataContract ? contracts[item.metadataContract.host] : true;
     const acceptance = declaredHostAcceptance(item);
     if (contractReady) eligible.push(name);
+    else if (item.metadataContract) {
+      console.log(`::notice::${item.id} ${manifest.version}: assembly only; the pinned host lacks ${item.metadataContract.host}. Host acceptance and publication are excluded.`);
+    }
     const evidence = {
       format_version: 1, package: name, plugin_id: item.id, version: manifest.version,
       source_revision: revision, intended_oci_source: item.source, files,

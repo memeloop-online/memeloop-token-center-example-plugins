@@ -34,7 +34,7 @@
         "detail": "detail",
         "summary_seconds": 604800,
         "duration_unit_seconds": 60,
-        "total_labels": ["total", "total limit", "total quota", "总量", "总额度"],
+        "total_labels": ["total", "total limit", "total quota", "total usage", "总量", "总额度", "总使用量"],
         "calendar_month_labels": ["monthly", "monthly limit", "monthly quota", "月额度", "每月额度"]
       },
       "concurrency_refusal": {
