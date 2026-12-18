@@ -240,14 +240,14 @@ jobs:
         env:
           MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
         run: cargo test --locked --all-features --test example_publication context_only_model_guard_loads_in_official_host -- --ignored --exact
-      - name: Verify the Cursor host projection and account pin against this package
+      - name: Verify the Cursor catalog fields and account pin against this package
         if: env.CURSOR_READ_CONTRACT_READY == 'true'
         working-directory: ${{ runner.temp }}/example-publication-host
         env:
           MTC_CURSOR_READ_PACKAGE: ${{ github.workspace }}/dist/examples/packages/mtc-cursor-read
         shell: bash
         run: |
-          test_name=api::upstreams::models::tests::cursor_catalog_external_component_projection
+          test_name=api::upstreams::models::tests::cursor_catalog_external_component_fields
           cargo test --locked --all-features --lib "$test_name" -- --ignored --exact | tee "$RUNNER_TEMP/cursor-contract.log"
           grep -F "test $test_name ... ok" "$RUNNER_TEMP/cursor-contract.log"
       - name: Load the Codex refresh and forwarding declarations through the official host
