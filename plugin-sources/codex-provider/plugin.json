@@ -15,6 +15,11 @@
       "decision": "forward",
       "path": "host",
       "headers": {},
+      "retry_refusal": {
+        "bad_request_types": ["server_error", "internal_error", "temporarily_unavailable", "service_unavailable", "overloaded_error", "high_demand", "high_demand_error"],
+        "capacity_codes": ["server_is_overloaded", "server_overloaded", "slow_down"],
+        "rate_limit_codes": ["rate_limited", "rate_limit_exceeded", "rate_limit_error"]
+      },
       "request_rules": {
         "operation": "omit_response_options",
         "fields": ["temperature", "top_p", "truncation", "context_management", "generate", "prompt_cache_retention", "prompt_cache_options", "stream_options"]

@@ -123,6 +123,11 @@ function hostContracts(hostDirectory) {
     cursorRead: properties.upstream_read?.properties?.operations?.const?.length === 1
       && properties.upstream_read.properties.operations.const[0] === 'model_catalog',
     codexProvider: Boolean(declaresRefresh('openai-codex')
+      && refresh.device_login?.additionalProperties === false
+      && forward?.retry_refusal?.additionalProperties === false
+      && ['bad_request_types', 'capacity_codes', 'rate_limit_codes'].every(key =>
+        forward.retry_refusal.required?.includes(key)
+        && forward.retry_refusal.properties?.[key]?.uniqueItems === true)
       && properties.model_catalog_refresh?.properties?.api_version?.const === 'model-catalog-refresh-v1'
       && supportsOperation('omit_response_options')
       && forward?.websocket?.properties?.protocol?.const === 'responses-v2'
@@ -243,9 +248,16 @@ function validateManifest(item, manifest) {
       });
       assert.equal(refresh[0].provider_id, 'openai-codex');
       assert.equal(refresh[0].api_version, 'managed-oauth-refresh-v1');
+      assert.deepEqual(refresh[0].device_login.pending_statuses, [403, 404]);
+      assert.equal(refresh[0].device_login.issuer, 'https://auth.openai.com');
       assert.deepEqual(forward, {
         provider_id: 'openai-codex', api_version: 'provider-forward-v1',
         method: 'post', decision: 'forward', path: 'host', headers: {},
+        retry_refusal: {
+          bad_request_types: ['server_error', 'internal_error', 'temporarily_unavailable', 'service_unavailable', 'overloaded_error', 'high_demand', 'high_demand_error'],
+          capacity_codes: ['server_is_overloaded', 'server_overloaded', 'slow_down'],
+          rate_limit_codes: ['rate_limited', 'rate_limit_exceeded', 'rate_limit_error'],
+        },
         request_rules: {
           operation: 'omit_response_options',
           fields: ['temperature', 'top_p', 'truncation', 'context_management', 'generate', 'prompt_cache_retention', 'prompt_cache_options', 'stream_options'],
