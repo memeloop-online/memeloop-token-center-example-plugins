@@ -17,10 +17,15 @@ the package. Existing snapshots, attempt timestamps and leases stay in place.
 Activate the new package with the supporting host before enabling its worker.
 Removing the grant stops future scheduled batches without deleting snapshots.
 
+Version 1.4 declares the response-scoped WebSocket control and acknowledgement
+mapping. It requires a host with `provider_forward.websocket.control` support.
+The host compiles the signed metadata once and forwards controls only over
+the current authenticated WebSocket. No per-frame component call is needed.
+
 ## Upgrade and rollback
 
-1. Keep the signed `codex-provider` 1.2.0 reference (`OLD`) and the verified
-   1.3.0 reference (`NEW`) in a private change record. Both must be immutable
+1. Keep the signed `codex-provider` 1.3.0 reference (`OLD`) and the verified
+   1.4.0 reference (`NEW`) in a private change record. Both must be immutable
    OCI digests from `ghcr.io/memeloop-online/mtc-codex-provider`. Require a
    trusted host and installer with `model-catalog-refresh-v1` support and the
    official host acceptance receipt before switching. Never substitute a tag.
@@ -43,14 +48,14 @@ Removing the grant stops future scheduled batches without deleting snapshots.
    successful snapshots and forwarding/refresh pins before routing traffic.
    Before rolling workers, compare the active head at `GET /internal/v1/plugin-runtime`
    with the approved publication receipt and confirm that the inventory contains
-   `codex-provider` 1.3.0 at `NEW`. Stop the rollout on a missing or different
+   `codex-provider` 1.4.0 at `NEW`. Stop the rollout on a missing or different
    revision. `MTC_REQUIRED_MODEL_CATALOG_DRIVERS=openai-codex` enables an alert
    for a missing grant; it does not prevent unrelated worker or API duties.
    Verify a scheduled attempt before retiring the previous deployment.
 5. To roll back, drain the affected paths, restore the `OLD` grant on the
    migration-capable control plane, reverse `OLD` and `NEW` in step 3 using
    current revisions, and repeat the snapshot checks. Restore the previous
-   worker and host together; 1.2.0 does not declare periodic catalog discovery.
+   worker and host together; 1.3.0 does not declare the control mapping.
 
 Version 1.2 declares which optional Responses fields to omit on HTTP requests
 and the Responses v2 WebSocket negotiation and continuation error metadata.

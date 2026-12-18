@@ -484,7 +484,7 @@ async fn load_metadata_only_provider(id: &str) -> Value {
 #[ignore = "requires the official host and installer with both Codex metadata contracts"]
 async fn codex_provider_metadata_loads_in_official_host() {
     let parsed = load_metadata_only_provider("codex-provider").await;
-    assert_eq!(parsed["version"], "1.3.0");
+    assert_eq!(parsed["version"], "1.4.0");
     assert_eq!(
         parsed["contributions"]["model_catalog_refresh"],
         serde_json::json!({
@@ -503,7 +503,11 @@ async fn codex_provider_metadata_loads_in_official_host() {
             },
             "websocket": {
                 "protocol":"responses-v2","beta":"responses_websockets=2026-02-06",
-                "continuation_missing_code":"previous_response_not_found"
+                "continuation_missing_code":"previous_response_not_found",
+                "control":{
+                    "request":"response.interrupt","mode":"discard_partial_items",
+                    "accepted":"response.interrupt.accepted","failed":"response.interrupt.failed"
+                }
             }
         })
     );
