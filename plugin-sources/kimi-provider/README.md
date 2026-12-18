@@ -1,5 +1,19 @@
 # Kimi provider
 
+Version 1.3 adds a signed `quota_windows` mapping to the forwarding profile.
+The host reads the existing [Kimi Code usage response](https://github.com/MoonshotAI/kimi-cli/blob/main/src/kimi_cli/ui/shell/usage.py)
+locally: `usage` defaults to a week and `limits` entries can carry `detail`
+and window metadata. A duration of 300 with no unit retains the five-hour
+default. Exact total or monthly labels are classification rules, not a promise
+that those windows exist. An explicit one-month window uses the supplier's reset,
+never a fixed number of days. Missing allowances stay unknown. Updating the
+account's verified forwarding digest selects the mapping; it grants no extra
+network destinations. The signed mapping opts eligible accounts into background
+quota refresh even without a routing strategy. Only explicitly exhausted totals
+or calendar months with no conflicting scope can lower account preference.
+The host retains exhausted accounts as fallbacks and expires this ordering with
+the observation or supplier reset.
+
 Version 1.2 enables inference of a missing tool result ID for one pending call
 and reuse of prior reasoning within the same Chat history. The host applies
 these rules locally, including after a Responses-to-Chat conversion.

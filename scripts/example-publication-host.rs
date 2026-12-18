@@ -528,13 +528,13 @@ async fn codex_provider_metadata_loads_in_official_host() {
 
 #[tokio::test]
 #[ignore = "requires the official host and installer with Kimi request rules"]
-async fn kimi_provider_v12_metadata_loads_in_official_host() {
+async fn kimi_provider_v13_metadata_loads_in_official_host() {
     let id = "kimi-provider";
     let root = PathBuf::from(std::env::var("MTC_EXAMPLE_PUBLICATION_ROOT").unwrap());
     let assembled: Value =
         serde_json::from_slice(&fs::read(root.join(id).join("plugin.json")).unwrap()).unwrap();
     let parsed = load_metadata_only_provider(id).await;
-    assert_eq!(parsed["version"], "1.2.0");
+    assert_eq!(parsed["version"], "1.3.0");
     for key in ["provider_forward", "managed_oauth_refresh"] {
         assert_eq!(
             parsed["contributions"][key],
@@ -550,9 +550,12 @@ async fn kimi_provider_v12_metadata_loads_in_official_host() {
         .as_object_mut()
         .unwrap()
         .remove("provider_forward");
+    let mut invalid_period = assembled.clone();
+    invalid_period["contributions"]["provider_forward"]["quota_windows"]["summary_seconds"] =
+        json!(0);
     let mut wrong_provider = assembled;
     wrong_provider["contributions"]["provider_forward"]["provider_id"] = json!("openai-codex");
-    for invalid in [missing, wrong_provider] {
+    for invalid in [missing, wrong_provider, invalid_period] {
         fs::write(
             scratch.path().join("plugin.json"),
             serde_json::to_vec(&invalid).unwrap(),

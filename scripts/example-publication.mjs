@@ -48,8 +48,8 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-kimi-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.2.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'kimiProviderV12',
-      acceptance: 'kimi_provider_v12_metadata_loads_in_official_host',
+      version: '1.3.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'kimiProviderV13',
+      acceptance: 'kimi_provider_v13_metadata_loads_in_official_host',
     },
   },
   'policy-rewrite': {
@@ -138,7 +138,10 @@ function hostContracts(hostDirectory) {
       && forward?.api_version?.const === 'provider-forward-v1'
       && forward.method?.const === 'post' && forward.path?.const === 'host'
       && forward.decision?.const === 'forward' && forward.headers?.type === 'object'),
-    kimiProviderV12: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
+    kimiProviderV13: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
+      && forward?.quota_windows?.additionalProperties === false
+      && ['summary', 'windows', 'detail', 'summary_seconds', 'duration_unit_seconds', 'account_wide_totals', 'total_labels', 'calendar_month_labels']
+        .every(key => forward.quota_windows.required?.includes(key))
       && supportsOperation('repair_chat_history')
       && forward.request_rules.oneOf.some(rule => rule.required?.includes('model_aliases')
         && rule.properties?.model_aliases?.additionalProperties === false)
@@ -153,7 +156,7 @@ const publicationHostDirectory = () => join(process.env.RUNNER_TEMP, 'example-pu
 const hostContractFlags = contracts => ({
   CURSOR_READ_CONTRACT_READY: contracts.cursorRead,
   CODEX_PROVIDER_CONTRACT_READY: contracts.codexProvider,
-  KIMI_PROVIDER_V12_CONTRACT_READY: contracts.kimiProviderV12,
+  KIMI_PROVIDER_V13_CONTRACT_READY: contracts.kimiProviderV13,
   POST_AUTH_CONTEXT_ONLY_READY: contracts.contextOnly,
 });
 
@@ -289,6 +292,12 @@ function validateManifest(item, manifest) {
         headers: {
           'user-agent': 'memeloop-token-center/0.1.6', 'x-msh-platform': 'MemeLoop', 'x-msh-version': '0.1.6',
           'x-msh-device-name': 'memeloop-token-center', 'x-msh-device-model': 'Linux',
+        },
+        quota_windows: {
+          summary: 'usage', windows: 'limits', detail: 'detail',
+          summary_seconds: 604800, duration_unit_seconds: 60, account_wide_totals: true,
+          total_labels: ['total', 'total limit', 'total quota', 'total usage', '总量', '总额度', '总使用量'],
+          calendar_month_labels: ['monthly', 'monthly limit', 'monthly quota', '月额度', '每月额度'],
         },
         concurrency_refusal: {
           type: 'access_terminated_error',
@@ -487,6 +496,9 @@ function review() {
       : item.metadataContract ? contracts[item.metadataContract.host] : true;
     const acceptance = declaredHostAcceptance(item);
     if (contractReady) eligible.push(name);
+    else if (item.metadataContract) {
+      console.log(`::notice::${item.id} ${manifest.version}: assembly only; the pinned host lacks ${item.metadataContract.host}. Host acceptance and publication are excluded.`);
+    }
     const evidence = {
       format_version: 1, package: name, plugin_id: item.id, version: manifest.version,
       source_revision: revision, intended_oci_source: item.source, files,
