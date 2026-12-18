@@ -39,6 +39,19 @@
         "token_endpoint": "https://auth.openai.com/oauth/token",
         "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
         "scope": "openid profile email",
+        "device_login": {
+          "issuer": "https://auth.openai.com",
+          "user_code": "https://auth.openai.com/api/accounts/deviceauth/usercode",
+          "device_token": "https://auth.openai.com/api/accounts/deviceauth/token",
+          "verification_url": "https://auth.openai.com/codex/device",
+          "redirect_uri": "https://auth.openai.com/deviceauth/callback",
+          "jwks": "https://auth.openai.com/.well-known/jwks.json",
+          "pending_statuses": [403, 404],
+          "device_id_field": "device_auth_id",
+          "user_code_field": "user_code",
+          "user_code_alias": "usercode",
+          "account_pointer": "/https:~1~1api.openai.com~1auth/chatgpt_account_id"
+        },
         "token_encoding": "form",
         "adapter_state_schema": "openai-codex-oauth-v1"
       }
