@@ -463,7 +463,7 @@ async fn context_only_model_guard_loads_in_official_host() {
     }
 }
 
-async fn load_metadata_only_provider(id: &str) -> Value {
+async fn load_metadata_only_plugin(id: &str) -> Value {
     let (_directory, runtime) = runtime(id).await;
     let manifests = runtime.manifests();
     assert_eq!(manifests.len(), 1);
@@ -483,7 +483,7 @@ async fn load_metadata_only_provider(id: &str) -> Value {
 #[tokio::test]
 #[ignore = "requires the official host and installer with both Codex metadata contracts"]
 async fn codex_provider_metadata_loads_in_official_host() {
-    let parsed = load_metadata_only_provider("codex-provider").await;
+    let parsed = load_metadata_only_plugin("codex-provider").await;
     assert_eq!(parsed["version"], "1.4.0");
     assert_eq!(
         parsed["contributions"]["managed_oauth_refresh"][0]["device_login"]["pending_statuses"],
@@ -533,7 +533,7 @@ async fn kimi_provider_v13_metadata_loads_in_official_host() {
     let root = PathBuf::from(std::env::var("MTC_EXAMPLE_PUBLICATION_ROOT").unwrap());
     let assembled: Value =
         serde_json::from_slice(&fs::read(root.join(id).join("plugin.json")).unwrap()).unwrap();
-    let parsed = load_metadata_only_provider(id).await;
+    let parsed = load_metadata_only_plugin(id).await;
     assert_eq!(parsed["version"], "1.3.0");
     for key in ["provider_forward", "managed_oauth_refresh"] {
         assert_eq!(
@@ -556,6 +556,39 @@ async fn kimi_provider_v13_metadata_loads_in_official_host() {
     let mut wrong_provider = assembled;
     wrong_provider["contributions"]["provider_forward"]["provider_id"] = json!("openai-codex");
     for invalid in [missing, wrong_provider, invalid_period] {
+        fs::write(
+            scratch.path().join("plugin.json"),
+            serde_json::to_vec(&invalid).unwrap(),
+        )
+        .unwrap();
+        assert!(validate_plugin_package(scratch.path()).is_err());
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires the official host with client compaction support"]
+async fn codex_client_metadata_loads_in_official_host() {
+    let id = "codex-client";
+    let root = PathBuf::from(std::env::var("MTC_EXAMPLE_PUBLICATION_ROOT").unwrap());
+    let assembled: Value =
+        serde_json::from_slice(&fs::read(root.join(id).join("plugin.json")).unwrap()).unwrap();
+    let parsed = load_metadata_only_plugin(id).await;
+    assert_eq!(parsed["version"], "1.0.0");
+    assert_eq!(
+        parsed["contributions"]["client_compaction"],
+        assembled["contributions"]["client_compaction"]
+    );
+    assert_eq!(
+        parsed["contributions"]["client_compaction"]["summary_instruction"],
+        "You are performing a CONTEXT CHECKPOINT COMPACTION. Review the conversation history above and create a handoff summary for another LLM that will resume the task. Include: current progress and key decisions made; important context, constraints, or user preferences; what remains to be done (clear next steps); any critical data, examples, or references needed to continue. Be concise, structured, and focused on helping the next LLM seamlessly continue the work. Output only the summary text itself, with no preamble, headings, commentary, or tool calls."
+    );
+
+    let scratch = tempfile::tempdir().unwrap();
+    let mut empty_summary = assembled.clone();
+    empty_summary["contributions"]["client_compaction"]["summary_instruction"] = json!("   ");
+    let mut wrong_protocol = assembled;
+    wrong_protocol["contributions"]["client_compaction"]["protocol"] = json!("responses-v2");
+    for invalid in [empty_summary, wrong_protocol] {
         fs::write(
             scratch.path().join("plugin.json"),
             serde_json::to_vec(&invalid).unwrap(),

@@ -18,6 +18,7 @@ on:
       - 'plugin-sources/cursor-read/**'
       - '.github/workflows/cursor-package.yml'
       - 'plugin-sources/kimi-provider/**'
+      - 'plugin-sources/codex-client/**'
       - '.github/workflows/antigravity-image-wire.yml'
       - 'examples/plugins/policy-rewrite/**'
       - 'wit/**'
@@ -40,6 +41,7 @@ on:
       - 'plugin-sources/cursor-read/**'
       - '.github/workflows/cursor-package.yml'
       - 'plugin-sources/kimi-provider/**'
+      - 'plugin-sources/codex-client/**'
       - '.github/workflows/antigravity-image-wire.yml'
       - 'examples/plugins/policy-rewrite/**'
       - 'wit/**'
@@ -262,6 +264,12 @@ jobs:
         env:
           MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
         run: cargo test --locked --all-features --test example_publication kimi_provider_v13_metadata_loads_in_official_host -- --ignored --exact
+      - name: Load the Codex client compaction declaration through the official host
+        if: env.CODEX_CLIENT_COMPACTION_CONTRACT_READY == 'true'
+        working-directory: ${{ runner.temp }}/example-publication-host
+        env:
+          MTC_EXAMPLE_PUBLICATION_ROOT: ${{ github.workspace }}/dist/examples/packages
+        run: cargo test --locked --all-features --test example_publication codex_client_metadata_loads_in_official_host -- --ignored --exact
       - name: Verify quota-routing guest and gateway with native health safety
         working-directory: ${{ runner.temp }}/example-publication-host
         env:
