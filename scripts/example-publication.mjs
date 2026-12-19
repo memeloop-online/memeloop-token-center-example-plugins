@@ -52,6 +52,15 @@ const packages = Object.freeze({
       acceptance: 'kimi_provider_v13_metadata_loads_in_official_host',
     },
   },
+  'codex-client': {
+    id: 'codex-client', directory: 'plugin-sources/codex-client',
+    source: 'ghcr.io/memeloop-online/mtc-codex-client',
+    files: ['plugin.json', 'README.md', 'LICENSE'],
+    metadataContract: {
+      version: '1.0.0', keys: ['client_compaction'], host: 'codexClient',
+      acceptance: 'codex_client_metadata_loads_in_official_host',
+    },
+  },
   'policy-rewrite': {
     id: 'example-policy-rewrite', directory: 'examples/plugins/policy-rewrite',
     source: 'ghcr.io/memeloop-online/mtc-example-policy-rewrite',
@@ -65,6 +74,7 @@ const manifestType = 'application/vnd.memeloop.token-center.plugin.manifest.v1+j
 const assetType = 'application/vnd.memeloop.token-center.plugin.asset.v1';
 const configType = 'application/vnd.memeloop.token-center.plugin.config.v1+json';
 const artifactType = 'application/vnd.memeloop.token-center.plugin.v1';
+const codexClientSummaryInstruction = 'You are performing a CONTEXT CHECKPOINT COMPACTION. Review the conversation history above and create a handoff summary for another LLM that will resume the task. Include: current progress and key decisions made; important context, constraints, or user preferences; what remains to be done (clear next steps); any critical data, examples, or references needed to continue. Be concise, structured, and focused on helping the next LLM seamlessly continue the work. Output only the summary text itself, with no preamble, headings, commentary, or tool calls.';
 const hash = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
@@ -148,6 +158,10 @@ function hostContracts(hostDirectory) {
       && forward?.api_version?.const === 'provider-forward-v1'
       && refusal?.additionalProperties === false
       && ['type', 'message'].every(key => refusal.required?.includes(key) && refusal.properties?.[key]?.type === 'string')),
+    codexClient: Boolean(properties.client_compaction?.additionalProperties === false
+      && ['protocol', 'summary_instruction'].every(key => properties.client_compaction.required?.includes(key))
+      && properties.client_compaction.properties?.protocol?.const === 'responses_v2'
+      && properties.client_compaction.properties?.summary_instruction?.type === 'string'),
     contextOnly: properties.post_auth_input?.const === 'context_only',
   };
 }
@@ -157,6 +171,7 @@ const hostContractFlags = contracts => ({
   CURSOR_READ_CONTRACT_READY: contracts.cursorRead,
   CODEX_PROVIDER_CONTRACT_READY: contracts.codexProvider,
   KIMI_PROVIDER_V13_CONTRACT_READY: contracts.kimiProviderV13,
+  CODEX_CLIENT_COMPACTION_CONTRACT_READY: contracts.codexClient,
   POST_AUTH_CONTEXT_ONLY_READY: contracts.contextOnly,
 });
 
@@ -243,6 +258,13 @@ function validateManifest(item, manifest) {
     assert.deepEqual(manifest.capabilities ?? [], []);
     assert.equal(manifest.version, item.metadataContract.version);
     assert.deepEqual(Object.keys(manifest.contributions).sort(), item.metadataContract.keys);
+    if (item.id === 'codex-client') {
+      assert.deepEqual(manifest.contributions.client_compaction, {
+        protocol: 'responses_v2',
+        summary_instruction: codexClientSummaryInstruction,
+      });
+      return;
+    }
     const { managed_oauth_refresh: refresh, provider_forward: forward } = manifest.contributions;
     assert(Array.isArray(refresh) && refresh.length === 1);
     if (item.id === 'codex-provider') {
@@ -455,7 +477,7 @@ function publicationScope(scope, event, eligible) {
 function verifyReleaseScope() {
   // Eligibility is derived from the pinned host by review(). These inputs
   // exercise the release selector without conferring host acceptance.
-  const eligible = ['preferred-account', 'kimi-provider', 'model-guard', 'codex-provider'];
+  const eligible = ['preferred-account', 'kimi-provider', 'model-guard', 'codex-provider', 'codex-client'];
   assert.throws(() => publicationScope('cursor-read', 'workflow_dispatch', eligible), /must accept Cursor/);
   assert.throws(() => publicationScope('cursor-read', 'pull_request', [...eligible, 'cursor-read']), /requires workflow_dispatch/);
   assert.deepEqual(publicationScope('cursor-read', 'workflow_dispatch', [...eligible, 'cursor-read']), ['cursor-read']);

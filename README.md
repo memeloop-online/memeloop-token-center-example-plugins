@@ -5,6 +5,7 @@ Example plugins for [MemeLoop Token Center](https://github.com/memeloop-online/m
 - [Text Model Playground](playground): ephemeral operator chat and the pinned official MemeLoop agent loop; CI produces a self-contained review package.
 - [Rust guest sources](plugin-sources): model-guard, preferred-account, soonest-reset.
 - [Provider manifests](plugins), including google-antigravity.
+- [Codex client compaction policy](plugin-sources/codex-client): a signed Responses v2 summary instruction independent of provider subscriptions.
 - [Policy rewrite component](examples/plugins/policy-rewrite), with reviewed WAT and Wasm.
 - Health intelligence remains at the repository root; its existing build and release commands are preserved below.
 
@@ -64,8 +65,9 @@ signature; a descriptor cannot authorize itself.
 
 Publish `publish.yml` for `mtc-health-intelligence`, `publish-playground.yml` for
 `mtc-text-playground`, and `publish-examples.yml` for `mtc-model-guard`,
-`mtc-preferred-account`, `mtc-soonest-reset`, `google-antigravity`, and
-`example-policy-rewrite`. All seven descriptors are actual Release assets,
+`mtc-preferred-account`, `mtc-soonest-reset`, `google-antigravity`,
+`codex-provider`, `kimi-provider`, `mtc-cursor-read`, `codex-client`, and
+`example-policy-rewrite`. All descriptors are actual Release assets,
 created after the official installer's clean-install verification. Tags include
 the plugin ID, full source revision, run ID and attempt. Assets and tags are never
 replaced; use the exact download URL from the successful run summary. The
