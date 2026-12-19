@@ -8,7 +8,7 @@
   "installer_digest": "sha256:6dc93506df029e812f44aa2852fa361d97304315113c54e4cafff14291cb93fb",
   "installer_source_revision": "53261576120854c070228c7b0461428e8b09dd2c",
   "minimum_installer_contract_revision": "53261576120854c070228c7b0461428e8b09dd2c",
-  "cosign_version": "v3.1.4-mtc.2",
+  "cosign_version": "v3.1.4-mtc.3",
   "verification_run": "https://github.com/memeloop-online/memeloop-token-center/actions/runs/50435422179",
   "release_artifact_id": 17289997868,
   "release_artifact_name": "ghcr-release-53261576120854c070228c7b0461428e8b09dd2c",
