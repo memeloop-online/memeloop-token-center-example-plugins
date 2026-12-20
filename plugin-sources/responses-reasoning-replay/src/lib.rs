@@ -5,7 +5,7 @@
 //! empty content array only. This guest preserves readable `reasoning_text` as
 //! `summary_text` when the item has no summary, then removes `content`.
 
-wit_bindgen::generate!({ path: "../../../wit/token-center.wit", world: "plugin" });
+wit_bindgen::generate!({ path: "../../wit/token-center.wit", world: "plugin" });
 
 use memeloop::token_center::types::{Decision, Metering, RequestContext};
 use serde_json::Value;
