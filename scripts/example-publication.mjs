@@ -39,7 +39,7 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-codex-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.4.0', keys: ['managed_oauth_refresh', 'model_catalog_refresh', 'provider_forward'], host: 'codexProvider',
+      version: '1.4.1', keys: ['managed_oauth_refresh', 'model_catalog_refresh', 'provider_forward'], host: 'codexProvider',
       acceptance: 'codex_provider_metadata_loads_in_official_host',
     },
   },
@@ -286,6 +286,7 @@ function validateManifest(item, manifest) {
         request_rules: {
           operation: 'omit_response_options',
           fields: ['temperature', 'top_p', 'truncation', 'context_management', 'generate', 'prompt_cache_retention', 'prompt_cache_options', 'stream_options'],
+          omit_reasoning_content: true,
         },
         websocket: {
           protocol: 'responses-v2', beta: 'responses_websockets=2026-02-06',
