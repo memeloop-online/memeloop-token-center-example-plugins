@@ -1,6 +1,6 @@
 {
   "id": "codex-provider",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "wit_version": "0.2.0",
   "wasm": null,
   "contributions": {
@@ -22,7 +22,8 @@
       },
       "request_rules": {
         "operation": "omit_response_options",
-        "fields": ["temperature", "top_p", "truncation", "context_management", "generate", "prompt_cache_retention", "prompt_cache_options", "stream_options"]
+        "fields": ["temperature", "top_p", "truncation", "context_management", "generate", "prompt_cache_retention", "prompt_cache_options", "stream_options"],
+        "omit_reasoning_content": true
       },
       "websocket": {
         "protocol": "responses-v2",
