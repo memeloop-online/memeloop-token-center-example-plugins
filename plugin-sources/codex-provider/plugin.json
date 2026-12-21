@@ -1,6 +1,6 @@
 {
   "id": "codex-provider",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "wit_version": "0.2.0",
   "wasm": null,
   "contributions": {
@@ -28,6 +28,7 @@
       },
       "websocket": {
         "protocol": "responses-v2",
+        "max_connection_age_seconds": 3540,
         "beta": "responses_websockets=2026-02-06",
         "continuation_missing_code": "previous_response_not_found",
         "control": {

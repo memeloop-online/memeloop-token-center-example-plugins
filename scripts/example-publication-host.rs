@@ -484,7 +484,7 @@ async fn load_metadata_only_plugin(id: &str) -> Value {
 #[ignore = "requires the official host and installer with both Codex metadata contracts"]
 async fn codex_provider_metadata_loads_in_official_host() {
     let parsed = load_metadata_only_plugin("codex-provider").await;
-    assert_eq!(parsed["version"], "1.4.2");
+    assert_eq!(parsed["version"], "1.4.3");
     assert_eq!(
         parsed["contributions"]["managed_oauth_refresh"][0]["device_login"]["pending_statuses"],
         serde_json::json!([403, 404])
@@ -514,6 +514,7 @@ async fn codex_provider_metadata_loads_in_official_host() {
             },
             "websocket": {
                 "protocol":"responses-v2","beta":"responses_websockets=2026-02-06",
+                "max_connection_age_seconds":3540,
                 "continuation_missing_code":"previous_response_not_found",
                 "control":{
                     "request":"response.interrupt","mode":"discard_partial_items",
