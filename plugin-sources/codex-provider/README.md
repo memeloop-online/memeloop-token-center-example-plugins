@@ -35,10 +35,15 @@ During replay, a supporting host removes `reasoning` items whose
 and a decimal index. It preserves other opaque ciphertext and all message and
 tool items. The rule applies only to the Codex upstream.
 
+Version 1.4.3 retires idle upstream WebSockets after 59 minutes, one minute
+before the provider's connection limit. Active turns finish normally. A new
+standalone turn opens a fresh socket; a continuation on a retired socket uses
+the existing `previous_response_not_found` recovery path.
+
 ## Upgrade and rollback
 
-1. Keep the signed `codex-provider` 1.3.0 reference (`OLD`) and the verified
-   1.4.2 reference (`NEW`) in a private change record. Both must be immutable
+1. Keep the signed `codex-provider` 1.4.2 reference (`OLD`) and the verified
+   1.4.3 reference (`NEW`) in a private change record. Both must be immutable
    OCI digests from `ghcr.io/memeloop-online/mtc-codex-provider`. Require a
    trusted host and installer with `model-catalog-refresh-v1` support and the
    official host acceptance receipt before switching. Never substitute a tag.
@@ -68,15 +73,15 @@ tool items. The rule applies only to the Codex upstream.
    successful snapshots and forwarding/refresh pins before routing traffic.
    Before rolling workers, compare the active head at `GET /internal/v1/plugin-runtime`
    with the approved publication receipt and confirm that the inventory contains
-   `codex-provider` 1.4.2 at `NEW`. Stop the rollout on a missing or different
+   `codex-provider` 1.4.3 at `NEW`. Stop the rollout on a missing or different
    revision. `MTC_REQUIRED_MODEL_CATALOG_DRIVERS=openai-codex` enables an alert
    for a missing grant; it does not prevent unrelated worker or API duties.
    Verify a scheduled attempt before retiring the previous deployment.
 5. To roll back, drain the affected paths, restore the `OLD` grant on the
    migration-capable control plane, reverse `OLD` and `NEW` in step 3 using
    current revisions, and repeat the snapshot checks. Restore the previous
-   worker and host together before reopening logins; 1.3.0 does not declare
-   the device recipe or the control mapping.
+   worker and host together before reopening logins. Version 1.4.2 restores
+   the previous WebSocket reuse policy.
 
 Version 1.2 declares which optional Responses fields to omit on HTTP requests
 and the Responses v2 WebSocket negotiation and continuation error metadata.

@@ -39,7 +39,7 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-codex-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.4.2', keys: ['managed_oauth_refresh', 'model_catalog_refresh', 'provider_forward'], host: 'codexProvider',
+      version: '1.4.3', keys: ['managed_oauth_refresh', 'model_catalog_refresh', 'provider_forward'], host: 'codexProvider',
       acceptance: 'codex_provider_metadata_loads_in_official_host',
     },
   },
@@ -144,6 +144,7 @@ function hostContracts(hostDirectory) {
       && properties.model_catalog_refresh?.properties?.api_version?.const === 'model-catalog-refresh-v1'
       && supportsBooleanOption('omit_response_options', 'omit_indexed_reasoning_refs')
       && forward?.websocket?.properties?.protocol?.const === 'responses-v2'
+      && forward.websocket.properties.max_connection_age_seconds?.type === 'integer'
       && forward.websocket.properties.control?.additionalProperties === false
       && ['request', 'mode', 'accepted', 'failed'].every(key =>
         forward.websocket.properties.control.required?.includes(key)
@@ -294,6 +295,7 @@ function validateManifest(item, manifest) {
         },
         websocket: {
           protocol: 'responses-v2', beta: 'responses_websockets=2026-02-06',
+          max_connection_age_seconds: 3540,
           continuation_missing_code: 'previous_response_not_found',
           control: {
             request: 'response.interrupt', mode: 'discard_partial_items',
