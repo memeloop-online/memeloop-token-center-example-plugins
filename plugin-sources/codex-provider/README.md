@@ -29,10 +29,16 @@ Version 1.4.1 adds `omit_reasoning_content: true` to the existing
 omits replayed reasoning content without copying the reasoning text into the
 summary. The rule applies only to the Codex upstream.
 
+Version 1.4.2 adds `omit_indexed_reasoning_refs: true` to the same rule.
+During replay, a supporting host removes `reasoning` items whose
+`encrypted_content` is a canonical 8-4-4-4-12 hyphenated UUID followed by `-`
+and a decimal index. It preserves other opaque ciphertext and all message and
+tool items. The rule applies only to the Codex upstream.
+
 ## Upgrade and rollback
 
 1. Keep the signed `codex-provider` 1.3.0 reference (`OLD`) and the verified
-   1.4.1 reference (`NEW`) in a private change record. Both must be immutable
+   1.4.2 reference (`NEW`) in a private change record. Both must be immutable
    OCI digests from `ghcr.io/memeloop-online/mtc-codex-provider`. Require a
    trusted host and installer with `model-catalog-refresh-v1` support and the
    official host acceptance receipt before switching. Never substitute a tag.
@@ -62,7 +68,7 @@ summary. The rule applies only to the Codex upstream.
    successful snapshots and forwarding/refresh pins before routing traffic.
    Before rolling workers, compare the active head at `GET /internal/v1/plugin-runtime`
    with the approved publication receipt and confirm that the inventory contains
-   `codex-provider` 1.4.1 at `NEW`. Stop the rollout on a missing or different
+   `codex-provider` 1.4.2 at `NEW`. Stop the rollout on a missing or different
    revision. `MTC_REQUIRED_MODEL_CATALOG_DRIVERS=openai-codex` enables an alert
    for a missing grant; it does not prevent unrelated worker or API duties.
    Verify a scheduled attempt before retiring the previous deployment.
