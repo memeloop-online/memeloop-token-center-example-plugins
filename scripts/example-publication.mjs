@@ -126,6 +126,9 @@ function hostContracts(hostDirectory) {
   const refusal = forward?.concurrency_refusal;
   const supportsOperation = operation => forward?.request_rules?.oneOf?.some(
     rule => rule.properties?.operation?.const === operation && rule.additionalProperties === false);
+  const supportsBooleanOption = (operation, option) => forward?.request_rules?.oneOf?.some(
+    rule => rule.properties?.operation?.const === operation && rule.additionalProperties === false
+      && rule.properties?.[option]?.type === 'boolean');
   const kimiOwnForward = contributions.anyOf?.some(rule => rule.required?.includes('provider_forward')
     && rule.properties?.provider_forward?.properties?.provider_id?.const === 'kimi-oauth')
     && contributions.anyOf?.some(rule => rule.properties?.managed_oauth_refresh?.items?.not?.properties?.provider_id?.const === 'kimi-oauth');
@@ -139,7 +142,7 @@ function hostContracts(hostDirectory) {
         forward.retry_refusal.required?.includes(key)
         && forward.retry_refusal.properties?.[key]?.uniqueItems === true)
       && properties.model_catalog_refresh?.properties?.api_version?.const === 'model-catalog-refresh-v1'
-      && supportsOperation('omit_response_options')
+      && supportsBooleanOption('omit_response_options', 'omit_indexed_reasoning_refs')
       && forward?.websocket?.properties?.protocol?.const === 'responses-v2'
       && forward.websocket.properties.control?.additionalProperties === false
       && ['request', 'mode', 'accepted', 'failed'].every(key =>
