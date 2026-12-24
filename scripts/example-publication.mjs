@@ -57,7 +57,7 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-codex-client',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.1.0', keys: ['client_compaction'], host: 'codexClient',
+      version: '1.1.1', keys: ['client_compaction'], host: 'codexClient',
       acceptance: 'codex_client_metadata_loads_in_official_host',
     },
   },
@@ -268,7 +268,7 @@ function validateManifest(item, manifest) {
       assert.deepEqual(manifest.contributions.client_compaction, {
         protocol: 'responses_v2',
         summary_instruction: codexClientSummaryInstruction,
-        developer_as_system_models: ['kimi-k3.1-pro'],
+        developer_as_system_models: ['kimi-k3.1-pro', 'GLM-5.3'],
       });
       return;
     }
