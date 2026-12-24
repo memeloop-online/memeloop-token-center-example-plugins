@@ -16,6 +16,7 @@ The manifest declares:
 {
   "client_compaction": {
     "protocol": "responses_v2",
+    "developer_as_system_models": ["kimi-k3.1-pro"],
     "summary_instruction": "You are performing a CONTEXT CHECKPOINT COMPACTION. ..."
   }
 }
@@ -27,6 +28,12 @@ change provider or account configuration. On a supporting host, an authorized
 operator selects the installed `codex-client` package through the account's
 `responses_summary_plugin` setting. Dedicated compact endpoints keep precedence
 when the account has one.
+
+Version 1.1.0 requires a host supporting `developer_as_system_models`.
+For compatible HTTP Responses requests selecting this plugin, the host maps
+developer messages to system messages only for the exact upstream IDs listed.
+Message order, content, tool calls and results are preserved. Native GPT
+requests are unchanged.
 
 The package can be installed without `codex-provider` or any subscription
 package. Provider forwarding and OAuth refresh remain independently bound by

@@ -57,7 +57,7 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-codex-client',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.0.0', keys: ['client_compaction'], host: 'codexClient',
+      version: '1.1.0', keys: ['client_compaction'], host: 'codexClient',
       acceptance: 'codex_client_metadata_loads_in_official_host',
     },
   },
@@ -163,6 +163,8 @@ function hostContracts(hostDirectory) {
       && refusal?.additionalProperties === false
       && ['type', 'message'].every(key => refusal.required?.includes(key) && refusal.properties?.[key]?.type === 'string')),
     codexClient: Boolean(properties.client_compaction?.additionalProperties === false
+      && properties.client_compaction.properties?.developer_as_system_models?.type === 'array'
+      && properties.client_compaction.properties?.developer_as_system_models?.items?.type === 'string'
       && ['protocol', 'summary_instruction'].every(key => properties.client_compaction.required?.includes(key))
       && properties.client_compaction.properties?.protocol?.const === 'responses_v2'
       && properties.client_compaction.properties?.summary_instruction?.type === 'string'),
@@ -266,6 +268,7 @@ function validateManifest(item, manifest) {
       assert.deepEqual(manifest.contributions.client_compaction, {
         protocol: 'responses_v2',
         summary_instruction: codexClientSummaryInstruction,
+        developer_as_system_models: ['kimi-k3.1-pro'],
       });
       return;
     }
