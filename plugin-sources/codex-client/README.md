@@ -17,6 +17,7 @@ The manifest declares:
   "client_compaction": {
     "protocol": "responses_v2",
     "developer_as_system_models": ["kimi-k3.1-pro", "GLM-5.3"],
+    "omit_unreferenced_tool_search_models": ["kimi-k3.1-pro"],
     "summary_instruction": "You are performing a CONTEXT CHECKPOINT COMPACTION. ..."
   }
 }
@@ -29,7 +30,12 @@ operator selects the installed `codex-client` package through the account's
 `responses_summary_plugin` setting. Dedicated compact endpoints keep precedence
 when the account has one.
 
-Version 1.1.1 adds `GLM-5.3` and requires a host supporting `developer_as_system_models`.
+Publish version 1.1.2 only after a signed host supports both model lists.
+For exact entries in `omit_unreferenced_tool_search_models`, the host omits
+unused `tool_search` declarations in `tools` and `additional_tools`. Required
+or explicit search choices and search history prevent omission. Other tools
+are unchanged. This list is independent of `developer_as_system_models`.
+
 For compatible HTTP Responses requests selecting this plugin, the host maps
 developer messages to system messages only for the exact upstream IDs listed.
 Message order, content, tool calls and results are preserved. Native GPT
