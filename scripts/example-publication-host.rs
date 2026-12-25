@@ -576,10 +576,10 @@ async fn codex_client_metadata_loads_in_official_host() {
     let assembled: Value =
         serde_json::from_slice(&fs::read(root.join(id).join("plugin.json")).unwrap()).unwrap();
     let parsed = load_metadata_only_plugin(id).await;
-    assert_eq!(parsed["version"], "1.1.0");
+    assert_eq!(parsed["version"], "1.1.1");
     assert_eq!(
         parsed["contributions"]["client_compaction"]["developer_as_system_models"],
-        json!(["kimi-k3.1-pro"])
+        json!(["kimi-k3.1-pro", "GLM-5.3"])
     );
     assert_eq!(
         parsed["contributions"]["client_compaction"],
