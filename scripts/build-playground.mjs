@@ -107,7 +107,7 @@ const manifest = JSON.parse(readFileSync(join(packageRoot, 'plugin.json'), 'utf8
 assert.equal(manifest.id, 'mtc-text-playground');
 assert.equal(manifest.version, dependencyManifest.version);
 assert.equal(manifest.wasm, null);
-assert.deepEqual(manifest.contributions.operator_ui.map(item => item.component_id), ['workspace', 'open-model']);
+assert.deepEqual(manifest.contributions.operator_ui.map(item => item.component_id), ['workspace', 'open-model', 'generate-image']);
 run(process.execPath, ['--check', join(packageRoot, 'ui/playground.mjs')]);
 const files = ['plugin.json', 'ui/playground.mjs', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
 const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex');

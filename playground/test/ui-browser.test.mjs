@@ -99,7 +99,12 @@ api.requestApiStream=async req=>{
  })};
 };
 const view=createRoot(document.getElementById('root'));window.unmount=()=>view.unmount();
-const render=(tenantExternalId='tenant-a')=>view.render(React.createElement(Fluent.FluentProvider,{theme:Fluent.webLightTheme},React.createElement(pkg.components.workspace,{api,tenantExternalId,locale:'en',context:{}}),React.createElement(pkg.components['open-model'],{api,context:{modelRoute:mode==='anthropic'?anthropicRoute:route},locale:'en'})));window.changeTenant=()=>render('tenant-b');render();
+const render=(tenantExternalId='tenant-a',context={})=>view.render(React.createElement(Fluent.FluentProvider,{theme:Fluent.webLightTheme},React.createElement(pkg.components.workspace,{api,tenantExternalId,locale:'en',context}),React.createElement(pkg.components['open-model'],{api,context:{modelRoute:mode==='anthropic'?anthropicRoute:route},locale:'en'})));
+window.changeTenant=()=>render('tenant-b');
+if(mode==='jobs'){
+ api.navigate=(...args)=>{window.navigations.push(args);if(args[0]==='plugin--mtc-text-playground--text-model')render('tenant-a',args[1]);};
+ view.render(React.createElement(Fluent.FluentProvider,{theme:Fluent.webLightTheme},React.createElement(pkg.components['generate-image'],{api,locale:'en'})));
+}else render();
 `;
 
 test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{timeout:120000},async()=>{
@@ -244,8 +249,16 @@ test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{ti
   assert.notEqual(await page.evaluate(()=>window.requests.filter(r=>r.body?.request).at(-1).body.conversation.id),changedKey.id);
   assert.ok(await page.evaluate(()=>window.requests.some(r=>r.path.includes('tenant_external_id=tenant-b'))));
 
-  await page.goto(url);await choose();await page.getByRole('checkbox',{name:'Allow assistant product tools',exact:true}).uncheck();
-  await page.getByRole('checkbox',{name:'Generate images',exact:true}).check();await send();
+  await page.goto(url+'?mode=jobs');
+  await page.getByRole('button',{name:'Request records',exact:true}).click();
+  assert.deepEqual(await page.evaluate(()=>window.navigations),[['requests']]);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole('button',{name:'Generate images',exact:true}).click();
+  await choose();
+  assert.equal(await page.getByRole('checkbox',{name:'Generate images',exact:true}).isChecked(),true);
+  assert.equal(await page.getByRole('checkbox',{name:'Allow assistant product tools',exact:true}).isChecked(),false);
+  assert.equal(await page.evaluate(()=>window.requests.some(req=>req.path.includes('/inference/'))),false);
+  await send();
   const image=page.getByRole('img',{name:/^Generated image(?::|$)/});await image.waitFor();
   assert.equal(await image.getAttribute('data-testid'),'message-image-attachment');assert.match(await image.getAttribute('src'),/^blob:/);
   await image.evaluate(el=>el.decode());assert.equal(await image.evaluate(el=>el.complete&&el.naturalWidth>0),true);

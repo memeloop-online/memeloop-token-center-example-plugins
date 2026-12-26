@@ -6,6 +6,7 @@ const PAGE=100;
 const MAX_ROUTES=5000;
 const MAX_TOOL_RESULT=600;
 const TEXT_PROTOCOLS=['openai','anthropic','responses'];
+const WORKSPACE_ROUTE='plugin--mtc-text-playground--text-model';
 
 const COPY={
 zh:{
@@ -31,6 +32,7 @@ keyHelp:'创建或管理密钥请前往「客户端凭证」。',
 unsupported:'当前宿主不支持此插件所需的 API，请升级控制平面版本。',
 toolsHelp:'助手可以查询你有权查看的信息，并操作你有权使用的产品功能。它会先查阅可用功能说明，再调用相应接口；执行配置变更前会展示操作内容，请你确认。',
 imageGeneration:'生成图片',
+imageRecords:'对话生图请查看请求记录。下方为异步图片和视频任务。',
 imageHelp:'使用所选模型调用 GPT Image 2 生成图片，图片会显示在对话中。',
 generatedImage:'生成的图片',
 downloadImage:'下载图片',
@@ -95,6 +97,7 @@ keyHelp:'Create and manage keys in Client credentials.',
 unsupported:'This host does not provide the APIs required by this plugin. Please upgrade the control plane.',
 toolsHelp:'The assistant can look up information you can access and use product features you have permission to operate. It first checks the available feature documentation, then calls the relevant APIs. You review and confirm configuration changes before they run.',
 imageGeneration:'Generate images',
+imageRecords:'See request records for image generation in chat. Asynchronous image and video jobs are listed below.',
 imageHelp:'Use the selected model to call GPT Image 2. Generated images appear in the conversation.',
 generatedImage:'Generated image',
 downloadImage:'Download image',
@@ -204,7 +207,8 @@ const [modelOpen,setModelOpen]=React.useState(false);
 const [groups,setGroups]=React.useState([]);
 const [settings,setSettings]=React.useState(null);
 const [resourceLoading,setResourceLoading]=React.useState({routes:true,keys:true});
-const [enableImageGeneration,setEnableImageGeneration]=React.useState(false);
+const imageEntry=context?.imageGeneration===true;
+const [enableImageGeneration,setEnableImageGeneration]=React.useState(imageEntry);
 const [modelId,setModelId]=React.useState(null);
 const [keyId,setKeyId]=React.useState(null);
 const [routing,setRouting]=React.useState(null);
@@ -212,7 +216,7 @@ const [routingRetry,retryRouting]=React.useReducer(n=>n+1,0);
 const [messages,setMessages]=React.useState([]);
 const [tools,setTools]=React.useState([]);
 const [busy,setBusy]=React.useState(false);
-const [enableTools,setEnableTools]=React.useState(true);
+const [enableTools,setEnableTools]=React.useState(!imageEntry);
 const [statusNote,setStatusNoteState]=React.useState(null);
 const setStatusNote=(text,intent='info')=>setStatusNoteState(text?{text,intent}:null);
 const rootRef=React.useRef(null);
@@ -244,7 +248,7 @@ generationRef.current++;
 sendMutexRef.current=false;
 modelTouchedRef.current=false;keyTouchedRef.current=false;
 conversationRef.current={id:crypto.randomUUID(),lastTurnId:null};
-setRoutes([]);setKeys([]);setGroups([]);setSettings(null);setSearch('');setModelOpen(false);setEnableImageGeneration(false);
+setRoutes([]);setKeys([]);setGroups([]);setSettings(null);setSearch('');setModelOpen(false);setEnableImageGeneration(imageEntry);setEnableTools(!imageEntry);
 setBusy(false);setMessages([]);setTools([]);setReview(null);setModelId(null);setKeyId(null);setStatusNote(null);
 return()=>{
 generationRef.current++;
@@ -252,7 +256,7 @@ mountedRef.current=false;
 if(abortRef.current){abortRef.current.abort();abortRef.current=null;}
 if(reviewResolveRef.current){const r=reviewResolveRef.current;reviewResolveRef.current=null;r(false);}
 };
-},[tenantKey,api]);
+},[tenantKey,api,imageEntry]);
 
 React.useEffect(()=>{
 if(!supported)return;
@@ -281,7 +285,7 @@ setLoadState(failed?{status:'error',error:failed.reason,forbidden:(failed.reason
 return()=>{alive=false;ctrl.abort();};
 },[supported,tenantKey,api,reloadTick]);
 
-const usableRoutes=React.useMemo(()=>routes.filter(r=>r&&r.enabled&&TEXT_PROTOCOLS.indexOf(r.protocol)>=0),[routes]);
+const usableRoutes=React.useMemo(()=>routes.filter(r=>r&&r.enabled&&TEXT_PROTOCOLS.includes(r.protocol)&&(!enableImageGeneration||r.protocol!=='anthropic')),[routes,enableImageGeneration]);
 
 const filtered=React.useMemo(()=>{
 const q=search.trim().toLowerCase();
@@ -498,6 +502,15 @@ body,
 h(ReviewDialog,{request:review,t:t,onResolve:resolveReview}));
 }
 
+function GenerateImage({api,locale}){
+const h=React.createElement;
+const t=copyFor(locale);
+return h('div',{style:styles.row},
+h(Fluent.Button,{appearance:'primary',onClick:()=>api.navigate(WORKSPACE_ROUTE,{imageGeneration:true})},t.imageGeneration),
+h(Fluent.Button,{appearance:'subtle',onClick:()=>api.navigate('requests')},t.requestRecords),
+h(Fluent.Text,{size:200},t.imageRecords));
+}
+
 function OpenModel({context,api,locale}){
 const h=React.createElement;
 const route=context&&context.modelRoute;
@@ -506,7 +519,7 @@ const t=copyFor(locale);
 const onClick=()=>{
 if(!enabled||!route)return;
 if(api&&typeof api.navigate==='function'){
-api.navigate('plugin--mtc-text-playground--text-model',{modelRoute:route});
+api.navigate(WORKSPACE_ROUTE,{modelRoute:route});
 }
 };
 const btn=h(Fluent.Button,{appearance:'secondary',disabled:!enabled,onClick:onClick,'aria-label':t.openInPlayground},t.openInPlayground);
@@ -521,6 +534,6 @@ return defineOperatorUiPackage({
 apiVersion:'operator-ui-package-v1',
 pluginId:'mtc-text-playground',
 compatiblePluginVersions:['1.0.0','1.1.0','1.1.1','1.1.2','1.1.3','1.1.4','1.1.5'],
-components:{workspace:Workspace,'open-model':OpenModel}
+components:{workspace:Workspace,'open-model':OpenModel,'generate-image':GenerateImage}
 });
 }
