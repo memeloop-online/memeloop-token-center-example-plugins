@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { normalizeDeepSwe } from '../dist/server/server/normalizers.js';
+import { DEEPSWE_ROWS } from '../dist/server/shared/limits.js';
+import { rankedRows } from '../ui/health-intelligence.mjs';
+
+const root = process.argv[2];
+const read = async (dir, name) => JSON.parse(await readFile(join(dir, name), 'utf8'));
+const live = await read(root, 'guest.json');
+const board = await read(root, 'deepswe.body');
+const count = board.rows.length;
+assert(count > 0 && count === live.deepswe.rows.length);
+assert.equal(DEEPSWE_ROWS, 128);
+
+// Grow only the benchmark in a temporary directory. Preserve every published
+// configuration, including its original score, cost basis and effort. Clone
+// whole rows (including unconsumed arrays) rather than a compact projection.
+async function replay(target) {
+  const dir = join(root, `growth-${target}`);
+  await mkdir(dir);
+  for (const name of ['codexradar.body', 'aixhan.body', 'codexradar.headers', 'aixhan.headers', 'deepswe.headers']) {
+    await copyFile(join(root, name), join(dir, name));
+  }
+  const rows = [...board.rows];
+  while (rows.length < target) {
+    const original = board.rows[(rows.length - count) % count];
+    const suffix = `-synthetic-${rows.length}`;
+    rows.push({ ...original, config: original.config + suffix, model: original.model + suffix });
+  }
+  const input = { ...board, rows };
+  const bytes = Buffer.from(JSON.stringify(input));
+  await writeFile(join(dir, 'deepswe.body'), bytes, { mode: 0o600 });
+  execFileSync('target/release/health-host-harness', [dir], { stdio: 'inherit' });
+  const result = await read(dir, 'guest.json');
+  for (const id of ['codexradar', 'aixhan']) assert.deepEqual(result.feeds[id], live.feeds[id]);
+  assert.equal(result.feeds.deepswe.responseSha256, createHash('sha256').update(bytes).digest('hex'));
+  const swe = result.deepswe;
+  for (const field of ['status', 'sourceUpdatedAt', 'fetchedAt', 'error']) {
+    assert.equal(swe[field], live.deepswe[field]);
+  }
+  const expected = normalizeDeepSwe(input);
+  assert.equal(swe.rows.length, rows.length);
+  assert.deepEqual(swe.rows.map(row => row.key), expected.rows.map(row => row.key));
+  const byKey = new Map(swe.rows.map(row => [row.key, row]));
+  assert.equal(byKey.size, rows.length);
+  for (const row of live.deepswe.rows) assert.deepEqual(byKey.get(row.key), row);
+  for (const field of ['passRate', 'passAt4', 'averageCostUsd']) {
+    const ranking = records => rankedRows({ id: 'deepswe', rows: records }, field).map(row => row.key);
+    assert.deepEqual(ranking(swe.rows), ranking(expected.rows));
+  }
+  const { limits } = result;
+  assert.equal(limits.fuel, 100_000_000);
+  assert.equal(limits.bodyBytes, 1_048_576);
+  assert.equal(limits.memoryBytes, 32 * 1024 * 1024);
+  assert.equal(limits.timeoutMillis, 30_000);
+  return { target, actualConfigurations: count, syntheticConfigurations: rows.length - count,
+    testedConfigurations: swe.rows.length, inputBytes: bytes.length, sourceUpdatedAt: swe.sourceUpdatedAt,
+    unchangedPublishedRows: true, rankingsMatch: true, limits, remainingFuel: limits.fuel - limits.totalFuel };
+}
+
+const evidence = { commit: process.env.GITHUB_SHA, liveFeeds: live.feeds, liveLimits: live.limits,
+  minimumRemainingFuel: 10_000_000, growth: [] };
+for (const target of [80, 96, DEEPSWE_ROWS]) {
+  try {
+    const result = await replay(target);
+    console.log(JSON.stringify(result));
+    evidence.growth.push(result);
+  } catch (error) {
+    console.error(`Growth replay failed at ${target} configurations`, error);
+    evidence.growth.push({ target, failed: true });
+  }
+}
+await writeFile('health-growth-evidence.json', JSON.stringify(evidence, null, 2) + '\n');
+assert(evidence.growth.every(item => item.remainingFuel >= evidence.minimumRemainingFuel),
+  'Every growth case must pass with at least 10% shared fuel remaining');

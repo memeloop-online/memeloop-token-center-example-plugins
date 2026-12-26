@@ -55,11 +55,15 @@ jobs:
           node scripts/prove-radar-live.mjs fetch "$radar_proof_dir"
           cargo run --locked --release -p health-host-harness --bin health-host-harness -- "$radar_proof_dir"
           node scripts/prove-radar-live.mjs compare "$radar_proof_dir"
-      - name: Upload live Codex Radar proof
+          node scripts/prove-health-growth.mjs "$radar_proof_dir"
+      - name: Upload live and growth proofs
+        if: ${{ !cancelled() && hashFiles('codexradar-live-evidence.json') != '' }}
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4
         with:
           name: codexradar-live-proof-${{ github.sha }}
-          path: codexradar-live-evidence.json
+          path: |
+            codexradar-live-evidence.json
+            health-growth-evidence.json
           if-no-files-found: error
       - name: Check out the current MTC host contract
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
