@@ -26,7 +26,9 @@ impl memeloop::token_center::host::Host for State {
         assert!(body.is_empty());
         let headers: Value = serde_json::from_str(&headers).unwrap();
         assert_eq!(headers.as_object().unwrap().len(), 2);
-        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.5.2 (public-readonly)");
+        if self.mode == "frontier_live" {
+            assert!(matches!(headers["user-agent"].as_str(), Some("mtc-health-intelligence/1.5.2 (public-readonly)" | "mtc-health-intelligence/1.5.1 (public-readonly)")));
+        } else { assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.5.2 (public-readonly)"); }
         let config: Value = serde_json::from_str(include_str!("../../component/sources.json")).unwrap();
         let source = config["sources"].as_array().unwrap().iter()
             .find(|s| s["endpoint"] == url || s["robotsUrl"] == url).expect("exact approved URL");
@@ -36,6 +38,14 @@ impl memeloop::token_center::host::Host for State {
         assert!(robots || method == "GET", "HEAD is only for exact robots endpoints");
         if robots && method == "GET" { self.robots_gets += 1; }
         if !robots { self.data_calls += 1; }
+        if self.mode == "frontier_live" {
+            assert!(frontier);
+            let key = if !robots { "page" } else if method == "HEAD" { "head" } else { "robots" };
+            let (body, mut envelope) = self.live.remove(key).unwrap();
+            assert!(body.len() <= BODY_LIMIT);
+            envelope["body_base64"] = json!(STANDARD.encode(body));
+            return Ok(serde_json::to_vec(&envelope).unwrap());
+        }
         if source["source"] == "aixhan" && let Some((error, fail_head)) = &self.host_failure {
             if (*fail_head && robots && method == "HEAD") || (!*fail_head && !robots) {
                 return Err(error.clone());
@@ -264,13 +274,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let engine = Engine::new(&config)?;
     let ticker = engine.clone();
     std::thread::spawn(move || loop { std::thread::sleep(EPOCH_TICK); ticker.increment_epoch(); });
-    let component = Component::from_file(&engine, "plugin.wasm")?;
+    let component = Component::from_file(&engine, std::env::var("DIAG_WASM").unwrap_or_else(|_| "plugin.wasm".into()))?;
     let mut linker = Linker::<State>::new(&engine);
     ServiceDataPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
 
     let allow = "User-agent: *\nAllow: /\n";
     if let Some(directory) = std::env::args_os().nth(1) {
         let directory = std::path::PathBuf::from(directory);
+        if directory.join("head.headers").exists() {
+            let (mut store, bindings) = execution(&engine, &component, &linker, "frontier_live", allow)?;
+            for id in ["head","robots","page"] {
+                let path = directory.join(format!("{id}.headers"));
+                if path.exists() {
+                    let bytes = std::fs::read(directory.join(format!("{id}.body")))?;
+                    store.data_mut().live.insert(id.into(),(bytes,serde_json::from_slice(&std::fs::read(path)?)?));
+                }
+            }
+            let manifest: Value = serde_json::from_str(include_str!("../../plugin.json"))?;
+            let adapter = &manifest["contributions"]["service_data"][1]["component_adapter"];
+            let config = adapter["config"].to_string();
+            let guest = bindings.memeloop_token_center_service_data_v1();
+            let start = Instant::now();
+            let mut stage = "collect";
+            let collected = guest.call_collect(&mut store, adapter["collector"].as_str().unwrap(), &config);
+            let collect = FUEL - store.get_fuel()?;
+            let result = match collected {
+                Ok(Ok(bytes)) => {
+                    stage = "normalize";
+                    guest.call_normalize(&mut store, adapter["normalizer"].as_str().unwrap(), &config, &bytes)
+                }
+                other => other,
+            };
+            let mut evidence = json!({"stage": stage, "calls":store.data().calls, "collect":collect,
+                "total":FUEL-store.get_fuel()?, "elapsedMs":start.elapsed().as_millis()});
+            match result {
+                Ok(Ok(output)) => evidence["snapshot"] = serde_json::from_str(&output)?,
+                Ok(Err(error)) => evidence["error"] = json!(error),
+                Err(trap) => evidence["trap"] = json!(format!("{trap:#}")),
+            }
+            println!("{evidence}");
+            return Ok(());
+        }
         let mut live = std::collections::BTreeMap::new();
         let mut feeds = json!({});
         for id in ["codexradar","deepswe","aixhan"] {
