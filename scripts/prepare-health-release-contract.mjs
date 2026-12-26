@@ -22,12 +22,18 @@ test('splits one collection into independently signed fallbacks and preserves a 
 });
 
 test('preserves the complete Codex Radar round for fixed-host browser acceptance', () => {
-  const full = { ...raw, sources: [...primary.sources, ...frontier.sources] };
+  // Exercise the real Wasm output at the observed DeepSWE board size, not
+  // just the four-row unit fixture, in the disposable browser host.
+  const board = json('component-scenarios.json').find(snapshot =>
+    snapshot.sources[1]?.id === 'deepswe' && snapshot.sources[1].rows.length === 70)?.sources[1];
+  assert(board);
+  const full = { ...raw, sources: [primary.sources[0], board, primary.sources[2], ...frontier.sources] };
   requireFreshRadarSnapshot(full, observed);
   const bytes = releaseManifest(template, full, observed);
   const radar = JSON.parse(bytes).contributions.service_data[0].fallback.sources[0];
   assert.deepEqual(radar, primary.sources[0]);
   assert.equal(radar.rows.length, 46);
+  assert.deepEqual(JSON.parse(bytes).contributions.service_data[0].fallback.sources[1], board);
   writeFileSync('component-release-manifest.json', bytes);
 });
 

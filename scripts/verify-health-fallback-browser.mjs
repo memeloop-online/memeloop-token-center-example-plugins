@@ -56,8 +56,25 @@ try {
     for (const label of ['DeepSWE 工程能力', '前沿物理题评测']) {
       const card = page.locator('section').filter({ has: page.getByRole('heading', { name: label, exact: true }) }).last();
       await card.getByText('发布时快照', { exact: true }).waitFor();
-      await card.getByText(/来源更新时间:/).waitFor();
+      const swe = label === 'DeepSWE 工程能力';
+      await card.getByText(swe ? /榜单生成时间:/ : /来源更新时间:/).waitFor();
       assert.doesNotMatch(await card.innerText(), /1970|采集正常/);
+      if (swe) {
+        await card.getByText(/最近采集:/).waitFor();
+        await card.getByText('前 12 / 共 70 条有效配置', { exact: true }).waitFor();
+        const metric = card.getByRole('combobox', { name: `${label} 图表指标` });
+        assert.equal(await metric.inputValue(), 'passRate');
+        await metric.selectOption('averageCostUsd');
+        assert.equal(await metric.inputValue(), 'averageCostUsd');
+        await card.locator('canvas').first().waitFor();
+        const records = card.getByText('查看全部 70 条配置', { exact: true });
+        await records.click();
+        await card.getByText('synthetic-69', { exact: true }).first().waitFor();
+        assert.equal(await card.locator('article').count(), 70);
+        assert(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `DeepSWE overflows at ${width}px`);
+        await records.click();
+        await card.screenshot({ path: `health-published-snapshot-${width}-deepswe.png` });
+      }
     }
     const radar = page.locator('section').filter({
       has: page.getByRole('heading', { name: 'Codex Radar 模型能力', exact: true }),
