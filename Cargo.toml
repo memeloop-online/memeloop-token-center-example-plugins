@@ -1,3 +1,10 @@
 [workspace]
 members = ["component", "componentize", "host-harness"]
 resolver = "2"
+
+# Optimize across the guest's Serde and codec boundaries without changing
+# the native Wasmtime harness, its fuel accounting or the host limits.
+[profile.health-wasm]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
