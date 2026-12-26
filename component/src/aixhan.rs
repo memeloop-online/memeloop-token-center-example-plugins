@@ -54,8 +54,8 @@ fn status(value: &str) -> &str {
     match value { "operational" | "degraded" | "error" => value, _ => "unknown" }
 }
 /// Render only retained observations. Compare at the same millisecond precision as the output.
-fn date(ms: i64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(ms).unwrap().to_rfc3339_opts(SecondsFormat::Millis, true)
+fn date(value: DateTime<Utc>) -> String {
+    value.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
 // Reuse a chrono-validated calendar day and offset across the dashboard.
@@ -73,17 +73,17 @@ fn clock(raw: &[u8]) -> Option<i64> {
     Some(((h*60+m)*60+s)*1000)
 }
 
-fn millis<'a>(value: &'a str, day: &mut Option<(&'a [u8], i64)>) -> Option<i64> {
+fn parse_date<'a>(value: &'a str, day: &mut Option<(&'a [u8], i64)>) -> Option<DateTime<Utc>> {
     let raw = value.as_bytes();
     let time = clock(raw);
     if let (Some(t), Some((reference, midnight))) = (time, *day)
         && raw[..11] == reference[..11] && raw[19..] == reference[19..]
     {
-        return Some(midnight+t);
+        return DateTime::from_timestamp_millis(midnight+t);
     }
-    let ms = DateTime::parse_from_rfc3339(value).ok()?.timestamp_millis();
-    if let Some(t) = time { *day = Some((raw,ms-t)); }
-    Some(ms)
+    let parsed = DateTime::parse_from_rfc3339(value).ok()?.with_timezone(&Utc);
+    if let Some(t) = time { *day = Some((raw,parsed.timestamp_millis()-t)); }
+    Some(parsed)
 }
 
 pub fn rows(body: Payload<'_>) -> Result<(Option<String>, Vec<Value>), String> {
@@ -95,19 +95,20 @@ pub fn rows(body: Payload<'_>) -> Result<(Option<String>, Vec<Value>), String> {
         let mut newest_ms = None;
         let mut history = Vec::with_capacity(7);
         for observation in timeline.latest.iter().chain(&timeline.items) {
-            let ms = observation.checked_at.as_deref().and_then(|v| millis(v,&mut day));
-            if let Some(ms) = ms {
+            let parsed = observation.checked_at.as_deref().and_then(|v| parse_date(v,&mut day));
+            let ms = parsed.map(|at| at.timestamp_millis());
+            if let (Some(ms),Some(at)) = (ms,parsed) {
                 // Preserve the declared latest/first observation on timestamp ties.
-                match history.binary_search_by(|(saved, _)| ms.cmp(saved)) {
+                match history.binary_search_by(|(saved, _, _)| ms.cmp(saved)) {
                     Err(index) if index < 6 => {
-                        history.insert(index, (ms, observation));
+                        history.insert(index, (ms, at, observation));
                         history.truncate(6);
                     }
                     _ => {}
                 }
             }
             if newest.is_none() || ms > newest_ms {
-                newest = Some((ms, observation));
+                newest = Some((parsed, observation));
                 newest_ms = ms;
             }
         }
@@ -122,7 +123,7 @@ pub fn rows(body: Payload<'_>) -> Result<(Option<String>, Vec<Value>), String> {
             "providerType":optional(observation.provider_type.as_deref()),"status":status(&current.to_lowercase()),
             "latencyMs":latency(observation.latency_ms),"pingLatencyMs":latency(observation.ping_latency_ms),
             "checkedAt":checked,"message":optional(observation.message.as_deref())});
-        for (index, (at, previous)) in history.into_iter().enumerate() {
+        for (index, (_, at, previous)) in history.into_iter().enumerate() {
             row[format!("sample{index}At")] = if index == 0 { row["checkedAt"].clone() } else { Value::String(date(at)) };
             row[format!("sample{index}Status")] = json!(status(&super::clean_text(previous.status.as_deref()).to_lowercase()));
             row[format!("sample{index}LatencyMs")] = json!(latency(previous.latency_ms));

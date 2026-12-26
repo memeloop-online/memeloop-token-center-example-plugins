@@ -13,8 +13,7 @@ const EPOCH_TICK: Duration = Duration::from_millis(10);
 struct State {
     mode: &'static str, calls: usize, data_calls: usize, robots_gets: usize, robots: &'static str,
     limits: StoreLimits, deadline: Instant, host_failure: Option<(String, bool)>,
-    live_radar: Option<(Vec<u8>, Value)>,
-    live_radar_served: Option<(String, usize)>,
+    live: std::collections::BTreeMap<String,(Vec<u8>, Value)>,
 }
 impl memeloop::token_center::host::Host for State {
     fn log(&mut self, _: String, _: String) {}
@@ -44,10 +43,10 @@ impl memeloop::token_center::host::Host for State {
         }
         if robots && method == "HEAD" && self.mode == "head_network" { return Err("private transport exception".into()); }
         if !robots && self.mode == "network" { return Err("private transport exception".into()); }
-        if !robots && source["source"] == "codexradar" && let Some((bytes, headers)) = &self.live_radar {
+        if !robots && self.mode == "live_radar" {
+            let (bytes, headers) = self.live.remove(source["source"].as_str().unwrap())
+                .expect("each live response must be consumed exactly once");
             assert!(bytes.len() <= BODY_LIMIT, "unchanged host response body cap");
-            assert!(self.live_radar_served.is_none(), "live Radar response consumed once");
-            self.live_radar_served = Some((format!("{:x}", Sha256::digest(bytes)), bytes.len()));
             return Ok(serde_json::to_vec(&json!({
                 "status": 200, "headers": headers, "body_base64": STANDARD.encode(bytes),
             })).unwrap());
@@ -79,7 +78,7 @@ impl memeloop::token_center::host::Host for State {
             let document = format!("<html><body><!--{prefix}-->{board}</body></html>");
             assert_eq!(document.len(), SIZE);
             bytes = document.into_bytes();
-        } else if !frontier && !robots && matches!(self.mode, "public_sizes" | "near_cap" | "live_radar") {
+        } else if !frontier && !robots && matches!(self.mode, "public_sizes" | "near_cap") {
             bytes = public_size_fixture(source["source"].as_str().unwrap(), bytes, self.mode == "near_cap");
         }
         if !robots && self.mode == "body_cap" && source["source"] == "codexradar" { return Err("plugin HTTP response exceeds its configured body limit".into()); }
@@ -195,7 +194,7 @@ fn execution(engine: &Engine, component: &Component, linker: &Linker<State>, mod
     let limits = StoreLimitsBuilder::new().memory_size(MEMORY).table_elements(100_000)
         .instances(8).tables(2).memories(2).build();
     let mut store = Store::new(engine, State { mode, calls: 0, data_calls: 0, robots_gets: 0, robots, limits, deadline: Instant::now() + TIMEOUT, host_failure: None,
-        live_radar: None, live_radar_served: None });
+        live: Default::default() });
     store.limiter(|s| &mut s.limits);
     store.set_fuel(FUEL)?;
     store.set_epoch_deadline(TIMEOUT.as_millis().div_ceil(EPOCH_TICK.as_millis()) as u64);
@@ -215,15 +214,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let allow = "User-agent: *\nAllow: /\n";
     if let Some(directory) = std::env::args_os().nth(1) {
         let directory = std::path::PathBuf::from(directory);
-        let mut input = std::fs::File::open(directory.join("response.json"))?;
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut std::io::Read::take(&mut input, BODY_LIMIT as u64 + 1), &mut bytes)?;
-        assert!(!bytes.is_empty() && bytes.len() <= BODY_LIMIT);
-        let headers: Value = serde_json::from_slice(&std::fs::read(directory.join("headers.json"))?)?;
+        let mut live = std::collections::BTreeMap::new();
+        let mut feeds = json!({});
+        for id in ["codexradar","deepswe","aixhan"] {
+            let input = std::fs::File::open(directory.join(format!("{id}.body")))?;
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut std::io::Read::take(input, BODY_LIMIT as u64 + 1), &mut bytes)?;
+            assert!(!bytes.is_empty() && bytes.len() <= BODY_LIMIT);
+            let headers: Value = serde_json::from_slice(&std::fs::read(directory.join(format!("{id}.headers")))?)?;
+            feeds[id] = json!({"responseSha256":format!("{:x}",Sha256::digest(&bytes)),"responseBytes":bytes.len()});
+            live.insert(id.to_owned(),(bytes,headers));
+        }
         let manifest: Value = serde_json::from_str(include_str!("../../plugin.json"))?;
         let config = manifest["contributions"]["service_data"][0]["component_adapter"]["config"].to_string();
         let (mut store, bindings) = execution(&engine, &component, &linker, "live_radar", allow)?;
-        store.data_mut().live_radar = Some((bytes, headers));
+        store.data_mut().live = live;
         let guest = bindings.memeloop_token_center_service_data_v1();
         let collected = guest.call_collect(&mut store, "health-three-source-v1", &config)?.expect("live response collect");
         let collect_fuel = FUEL - store.get_fuel()?;
@@ -235,9 +240,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(source["id"], "codexradar");
         assert_eq!(source["status"], "ok");
         assert!(!source["rows"].as_array().unwrap().is_empty());
-        let (hash, size) = store.data().live_radar_served.as_ref().expect("guest received genuine response bytes");
+        assert!(store.data().live.is_empty());
+        for item in snapshot["sources"].as_array().unwrap() {
+            let record = &mut feeds[item["id"].as_str().unwrap()];
+            record["status"] = item["status"].clone();
+            record["sourceUpdatedAt"] = item["sourceUpdatedAt"].clone();
+            record["rows"] = json!(item["rows"].as_array().unwrap().len());
+        }
         std::fs::write(directory.join("guest.json"), serde_json::to_vec(&json!({
-            "source":source, "responseSha256":hash, "responseBytes":size,
+            "source":source, "responseSha256":feeds["codexradar"]["responseSha256"],
+            "responseBytes":feeds["codexradar"]["responseBytes"], "feeds":feeds,
             "limits":{"fuel":FUEL,"collectFuel":collect_fuel,"totalFuel":FUEL-store.get_fuel()?,
                 "bodyBytes":BODY_LIMIT,"memoryBytes":MEMORY,"timeoutMillis":TIMEOUT.as_millis()},
         }))?)?;
@@ -399,13 +411,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(guest.call_normalize(&mut store, "health-snapshot-v1", input, "[]")?.is_err());
     let compact = guest.call_collect(&mut store, "health-three-source-v1", input)?.unwrap();
     let compact: Value = serde_json::from_str(&compact)?;
-    for mutation in ["source_order", "extra_field", "unknown_error", "invalid_date", "altered_row"] {
+    for mutation in ["source_order", "extra_field", "unknown_error", "invalid_date", "altered_row",
+        "radar_order","radar_identity","radar_round","radar_score","radar_duplicate"] {
         let mut value = compact.clone();
         match mutation {
             "source_order" => value.as_array_mut().unwrap().swap(0,1),
             "extra_field" => value[0]["untrusted"] = json!(true),
             "unknown_error" => value[0]["error"] = json!("untrusted upstream exception"),
             "invalid_date" => value[0]["fetchedAt"] = json!("yesterday"),
+            "radar_order" => value[0]["rows"].as_array_mut().unwrap().swap(0,1),
+            "radar_identity" => value[0]["rows"][0]["key"] = json!("other"),
+            "radar_round" => value[0]["rows"][1]["roundId"] = json!("different-round"),
+            "radar_score" => value[0]["rows"][0]["pelicanScore"] = json!(100.1),
+            "radar_duplicate" => value[0]["rows"][1] = value[0]["rows"][0].clone(),
             _ => value[0]["rows"][0]["untrusted"] = json!(true),
         }
         assert!(guest.call_normalize(&mut store, "health-snapshot-v1", input, &serde_json::to_string(&value)?)?.is_err(), "reject compact mutation {mutation}");
