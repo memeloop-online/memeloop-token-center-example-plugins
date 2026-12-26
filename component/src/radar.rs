@@ -1,4 +1,5 @@
-use crate::date;
+use crate::{date, object::Object};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -40,37 +41,56 @@ fn count(value: &Value) -> Option<u64> {
         .map(|n| n as u64)
 }
 
-pub fn rows(body: &Value) -> Result<(Option<String>, Vec<Value>), String> {
-    let expected = count(&body["expected"]);
-    if body["schema"] != SCHEMA || body["protocol"] != PROTOCOL
-        || body["publication_status"] != "complete" || body["all_graded"] != true
-        || expected.is_none() || count(&body["graded"]) != expected
+// Skip per-task results, pricing and provenance while decoding the feed.
+// Keep Value for selected scalars so fractional counts and wrong types fail
+// the same validation as the public adapter.
+#[derive(Deserialize)]
+struct Board {
+    schema: Value, protocol: Value, publication_status: Value, all_graded: Value,
+    expected: Value, graded: Value, configurations: Value, round_id: Value,
+    author_test_interval: Object<Interval>, score_snapshot_at: Value, rows: Vec<Object<Row>>,
+}
+#[derive(Deserialize)]
+struct Interval { started_at: Value, completed_at: Value }
+#[derive(Deserialize)]
+struct Row { model: Value, effort: Value, combined: Object<Score>, pelican: Object<Score> }
+#[derive(Deserialize)]
+struct Score { score: Value }
+
+pub fn rows(bytes: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
+    let Object(body): Object<Board> = serde_json::from_slice(bytes)
+        .map_err(|e| if e.is_data() { INVALID } else { "invalid_json" })?;
+    let expected = count(&body.expected);
+    if body.schema != SCHEMA || body.protocol != PROTOCOL
+        || body.publication_status != "complete" || body.all_graded != true
+        || expected.is_none() || count(&body.graded) != expected
     {
         return Err(INVALID.into());
     }
-    let round = token(&body["round_id"]).ok_or(INVALID)?;
-    let started = timestamp(&body["author_test_interval"]["started_at"]).ok_or(INVALID)?;
-    let completed = timestamp(&body["author_test_interval"]["completed_at"]).ok_or(INVALID)?;
-    let snapshot = timestamp(&body["score_snapshot_at"]).ok_or(INVALID)?;
-    let inputs = body["rows"].as_array().ok_or(INVALID)?;
+    let round = token(&body.round_id).ok_or(INVALID)?;
+    let Object(interval) = body.author_test_interval;
+    let started = timestamp(&interval.started_at).ok_or(INVALID)?;
+    let completed = timestamp(&interval.completed_at).ok_or(INVALID)?;
+    let snapshot = timestamp(&body.score_snapshot_at).ok_or(INVALID)?;
+    let inputs = &body.rows;
     if inputs.is_empty() || inputs.len() > MAX_CONFIGURATIONS
-        || count(&body["configurations"]) != Some(inputs.len() as u64)
+        || count(&body.configurations) != Some(inputs.len() as u64)
         || started > completed || completed > snapshot
     {
         return Err(INVALID.into());
     }
     let mut keys = BTreeSet::new();
     let mut result = Vec::with_capacity(inputs.len());
-    for row in inputs {
-        let model = token(&row["model"]).ok_or(INVALID)?;
-        let effort = token(&row["effort"]).ok_or(INVALID)?;
+    for Object(row) in inputs {
+        let model = token(&row.model).ok_or(INVALID)?;
+        let effort = token(&row.effort).ok_or(INVALID)?;
         let key = format!(r#"["{model}","{effort}"]"#);
         if !keys.insert(key.clone()) {
             return Err(INVALID.into());
         }
         result.push(json!({"key":key, "model":model, "effort":effort,
-            "combinedScore":score(&row["combined"]["score"]).ok_or(INVALID)?,
-            "pelicanScore":score(&row["pelican"]["score"]).ok_or(INVALID)?,
+            "combinedScore":score(&row.combined.0.score).ok_or(INVALID)?,
+            "pelicanScore":score(&row.pelican.0.score).ok_or(INVALID)?,
             "roundId":round, "protocol":PROTOCOL, "authorStartedAt":started,
             "authorCompletedAt":completed, "scoreSnapshotAt":snapshot}));
     }
@@ -82,17 +102,33 @@ pub fn rows(body: &Value) -> Result<(Option<String>, Vec<Value>), String> {
 
 pub fn valid(input: &[Value], updated: Option<&str>) -> bool {
     let Some(first) = input.first() else { return false; };
-    if input.len() > MAX_CONFIGURATIONS || first["authorCompletedAt"].as_str() != updated {
+    if input.len() > MAX_CONFIGURATIONS || first["authorCompletedAt"].as_str() != updated
+        || first["protocol"] != PROTOCOL || token(&first["roundId"]).is_none() {
         return false;
     }
-    let projected: Vec<Value> = input.iter().map(|row| json!({
-        "model": row["model"], "effort": row["effort"],
-        "combined": {"score": row["combinedScore"]}, "pelican": {"score": row["pelicanScore"]},
-    })).collect();
-    rows(&json!({
-        "schema":SCHEMA, "protocol":first["protocol"], "publication_status":"complete", "all_graded":true,
-        "expected":input.len(), "graded":input.len(), "configurations":input.len(), "round_id":first["roundId"],
-        "author_test_interval":{"started_at":first["authorStartedAt"], "completed_at":first["authorCompletedAt"]},
-        "score_snapshot_at":first["scoreSnapshotAt"], "rows":projected,
-    })).is_ok_and(|(_, canonical)| canonical.as_slice() == input)
+    for field in ["authorStartedAt","authorCompletedAt","scoreSnapshotAt"] {
+        if timestamp(&first[field]).as_deref() != first[field].as_str() || !first[field].is_string() {
+            return false;
+        }
+    }
+    if first["authorStartedAt"].as_str() > updated || updated > first["scoreSnapshotAt"].as_str() {
+        return false;
+    }
+    let mut keys = BTreeSet::new();
+    let mut previous: Option<(f64, &str)> = None;
+    for row in input {
+        let (Some(model), Some(effort), Some(key), Some(points)) = (
+            token(&row["model"]), token(&row["effort"]), row["key"].as_str(), score(&row["combinedScore"])
+        ) else { return false; };
+        if row.as_object().map(|m| m.len()) != Some(10)
+            || key != format!(r#"["{model}","{effort}"]"#) || !keys.insert(key)
+            || score(&row["pelicanScore"]).is_none()
+            || !row["combinedScore"].is_f64() || !row["pelicanScore"].is_f64()
+            || previous.is_some_and(|(last, k)| last < points || (last == points && k >= key))
+            || ["roundId","protocol","authorStartedAt","authorCompletedAt","scoreSnapshotAt"]
+                .iter().any(|&name| row[name] != first[name])
+        { return false; }
+        previous = Some((points,key));
+    }
+    true
 }

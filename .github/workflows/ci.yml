@@ -48,7 +48,7 @@ jobs:
           cargo run --locked --release -p health-componentize
           cargo run --locked --release -p health-host-harness --bin health-host-harness
           node scripts/verify-component.mjs
-      - name: Prove live Codex Radar response parity at this commit
+      - name: Prove live Codex Radar parity under the full three-feed workload
         run: |
           radar_proof_dir=$(mktemp -d "$RUNNER_TEMP/radar-proof.XXXXXX")
           trap 'rm -rf "$radar_proof_dir"' EXIT

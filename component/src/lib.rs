@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 wit_bindgen::generate!({ path: "../wit", world: "service-data-plugin" });
 mod frontier;
+mod object;
 mod radar;
 struct Collector;
 export!(Collector);
@@ -34,7 +35,15 @@ fn text(value: &Value) -> String {
     clean_text(value.as_str())
 }
 fn clean_text(value: Option<&str>) -> String {
-    value.unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect::<String>().trim().into()
+    let raw = value.unwrap_or("");
+    if raw.len() <= 160 && raw.is_ascii() && !raw.bytes().any(|b| b.is_ascii_control()) {
+        return raw.trim().to_owned();
+    }
+    let mut cleaned: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect();
+    if cleaned.trim().len() == cleaned.len() { return cleaned; }
+    cleaned.truncate(cleaned.trim_end().len());
+    cleaned.drain(..cleaned.len()-cleaned.trim_start().len());
+    cleaned
 }
 fn samples(value: &Value) -> Value { value.as_f64().filter(|v| v.is_finite() && *v >= 0.0).map_or(Value::Null, |v| json!(v.min(1e9).floor() as u64)) }
 fn fraction(value: &Value) -> Option<f64> {
@@ -46,13 +55,22 @@ fn bounded(value: &Value, max: f64) -> Value {
     value.as_f64().filter(|v| *v >= 0.0 && *v <= max).map_or(Value::Null, |v| json!(v))
 }
 mod aixhan;
+mod deepswe;
 
 fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
+    if source.normalizer == "codexradar_four_v1" { return radar::rows(body); }
+    if source.normalizer == "deepswe_v1" {
+        match serde_json::from_slice(body) {
+            Ok(object::Object(data)) => return deepswe::rows(source, data),
+            Err(error) if !error.is_data() => return Err("invalid_json".into()),
+            Err(_) => {} // Keep the tolerant path for malformed individual rows.
+        }
+    }
     if source.normalizer == "aixhan_v1" {
         // The typed fast path ignores fields outside the projection. If an
         // individual field changes type, preserve the tolerant legacy parsing.
         match serde_json::from_slice(body) {
-            Ok(data) => return aixhan::rows(data),
+            Ok(object::Object(data)) => return aixhan::rows(data),
             Err(error) if !error.is_data() => return Err("invalid_json".into()),
             Err(_) => {}
         }
@@ -63,20 +81,21 @@ fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>
 
 fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), String> {
     let (key, updated) = match source.normalizer.as_str() {
-        "codexradar_four_v1" => return radar::rows(body),
         "deepswe_v1" => ("rows", date(&body["generated_at"])),
         "aixhan_v1" => ("providerTimelines", None),
         _ => return Err("invalid_normalizer".into()),
     };
     let input = body[key].as_array().ok_or("invalid_payload")?;
     let mut result = Vec::new();
+    let mut ranked = Vec::new();
     for item in input {
         if source.normalizer == "aixhan_v1" {
+            if !item.is_object() { continue; }
             let mut newest: Option<(Option<String>, &Value)> = None;
             let mut history: Vec<(String, &Value)> = Vec::with_capacity(6);
             let mut date_cache = std::collections::BTreeMap::<&str, Option<String>>::new();
             for value in item.get("latest").filter(|v| v.is_object()).into_iter()
-                .chain(item["items"].as_array().into_iter().flatten()) {
+                .chain(item["items"].as_array().into_iter().flatten().filter(|v| v.is_object())) {
                 let checked = value["checkedAt"].as_str().and_then(|raw|
                     date_cache.entry(raw).or_insert_with(|| date(&value["checkedAt"])).as_deref());
                 if let Some(at) = checked {
@@ -119,27 +138,32 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
             let mut effort = text(&item["reasoning_effort"]);
             if effort.is_empty() { effort = "unspecified".into(); }
             if model.is_empty() { continue; }
-            let id: String = format!("{model}:{effort}").chars().take(180).collect();
             let Some(rate) = fraction(&item["pass_rate"]) else { continue; };
             let config = text(&item["config"]);
             let harness = text(&item["harness"]);
-            let id: String = if !config.is_empty() { config.clone() }
-                else if harness.is_empty() { id } else { format!("{id}:{harness}") }.chars().take(180).collect();
-            result.push(json!({"key":id,"model":model,"effort":effort,"passRate":rate,
-                "harness":nullable_text(&item["harness"]),"config":nullable_text(&item["config"]),
-                "provider":nullable_text(&item["provider"]),"costBasis":nullable_text(&item["cost_basis"]),
-                "passAt4":fraction(&item["pass_at_4"]),"averageCostUsd":bounded(&item["mean_cost_usd"],1e6),
-                "outputTokens":bounded(&item["mean_output_tokens"],f64::MAX),
-                "agentSteps":bounded(&item["mean_agent_steps"],f64::MAX),"samples":samples(&item["n_attempted"])}));
+            let id: String = if !config.is_empty() { config.clone() } else {
+                let mut key = format!("{model}:{effort}");
+                if !harness.is_empty() { key.push(':'); key.push_str(&harness); }
+                key.chars().take(180).collect()
+            };
+            ranked.push((rate,id,item,model,effort,config,harness));
         }
+    }
+    // Stable ties preserve input order. Build the thirteen output fields only
+    // for the retained rows; the remaining candidates need only their rank.
+    ranked.sort_by(|a,b| b.0.partial_cmp(&a.0).unwrap().then_with(|| a.1.cmp(&b.1)));
+    for (rate,id,item,model,effort,config,harness) in ranked.into_iter().take(24) {
+        result.push(json!({"key":id,"model":model,"effort":effort,"passRate":rate,
+            "harness":(!harness.is_empty()).then_some(harness),"config":(!config.is_empty()).then_some(config),
+            "provider":nullable_text(&item["provider"]),"costBasis":nullable_text(&item["cost_basis"]),
+            "passAt4":fraction(&item["pass_at_4"]),"averageCostUsd":bounded(&item["mean_cost_usd"],1e6),
+            "outputTokens":bounded(&item["mean_output_tokens"],f64::MAX),
+            "agentSteps":bounded(&item["mean_agent_steps"],f64::MAX),"samples":samples(&item["n_attempted"])}));
     }
     if !input.is_empty() && result.is_empty() { return Err("invalid_payload".into()); }
     if source.normalizer == "aixhan_v1" {
         fn rank(v: &Value) -> usize { match v["status"].as_str() { Some("error")=>0,Some("degraded")=>1,Some("unknown")=>2,_=>3 } }
         result.sort_by(|a,b| rank(a).cmp(&rank(b)).then_with(|| a["key"].as_str().cmp(&b["key"].as_str())));
-    } else {
-        let score = "passRate";
-        result.sort_by(|a,b| b[score].as_f64().partial_cmp(&a[score].as_f64()).unwrap().then_with(|| a["key"].as_str().cmp(&b["key"].as_str())));
     }
     let updated = if source.normalizer == "aixhan_v1" { result.iter().filter_map(|v| v["checkedAt"].as_str()).max().map(str::to_owned) } else { updated };
     result.truncate(24);
@@ -238,6 +262,13 @@ struct CompactSource {
     error: Option<String>,
     attempts: u32,
 }
+// collect and normalize run on one fresh component instance. Reuse only
+// exact compact bytes, once, never raw HTTP bodies. Independent calls and
+// any changed input still deserialize normally. Both paths validate rows.
+struct Handoff { bytes: String, sources: Vec<CompactSource> }
+thread_local! {
+    static HANDOFF: std::cell::Cell<Option<Handoff>> = const { std::cell::Cell::new(None) };
+}
 const SOURCE_ERRORS: &[&str] = &["network", "network_destination", "network_request",
     "network_response_read", "network_deadline", "invalid_http_envelope", "http_status", "body_limit",
     "content_type", "robots_unavailable", "robots_denied", "missing_source_date", "invalid_json", "invalid_payload"];
@@ -268,7 +299,7 @@ fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
     }).collect();
     let key = match source.normalizer.as_str() { "deepswe_v1" => "rows", _ => "providerTimelines" };
     let mut body = json!({});
-    body[key] = json!(input);
+    body[key] = Value::Array(input);
     // sourceUpdatedAt covers all original observations, including rows removed
     // by the 24-row ranking cap; its canonical date is validated separately.
     rows(source, &body).is_ok_and(|(_, rows)| rows == value.rows)
@@ -289,6 +320,7 @@ struct PublicSnapshot<'a> {
 
 impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
     fn collect(id: String, input: String) -> Result<String,String> {
+        HANDOFF.set(None);
         let (config, collector) = config(&input)?;
         if id != collector { return Err("invalid_collector".into()); }
         let mut values = Vec::new();
@@ -321,13 +353,20 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
         if successful == 0 { return Err("all_sources_failed".into()); }
         let output = serde_json::to_string(&values).map_err(|_| "component_output")?;
         if output.len() > 1048576 { return Err("body_limit".into()); }
+        if output.len() <= 65_536 && id == "health-three-source-v1" {
+            HANDOFF.set(Some(Handoff { bytes: output.clone(), sources: values }));
+        }
         Ok(output)
     }
     fn normalize(id: String, input: String, collected: String) -> Result<String,String> {
+        let handoff = HANDOFF.take();
         if id != "health-snapshot-v1" { return Err("invalid_normalizer".into()); }
         let (config, _) = config(&input)?;
         if collected.len() > 1048576 { return Err("body_limit".into()); }
-        let values: Vec<CompactSource> = serde_json::from_str(&collected).map_err(|_| "invalid_payload")?;
+        let values = match handoff {
+            Some(saved) if saved.bytes == collected => saved.sources,
+            _ => serde_json::from_str(&collected).map_err(|_| "invalid_payload")?,
+        };
         if values.len() != config.sources.len() { return Err("invalid_payload".into()); }
         let mut snapshots = Vec::new();
         let mut generated: Option<String> = None;
@@ -339,23 +378,26 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
                 }
                 ("error", String::new())
             } else {
-                let fetched = value.fetched_at.as_ref().and_then(|v| date(&json!(v))).ok_or("invalid_source_date")?;
-                if value.source_updated_at.as_ref().is_some_and(|v| date(&json!(v)).as_ref() != Some(v)) || !valid_compact_rows(source,&mut value) {
+                let fetched = DateTime::parse_from_rfc3339(value.fetched_at.as_deref().ok_or("invalid_source_date")?)
+                    .map_err(|_| "invalid_source_date")?.with_timezone(&chrono::Utc);
+                let observed = value.source_updated_at.as_deref().map(DateTime::parse_from_rfc3339)
+                    .transpose().map_err(|_| "invalid_payload")?.map(|v| v.with_timezone(&chrono::Utc));
+                if observed.map(|v| v.to_rfc3339_opts(SecondsFormat::Millis,true)) != value.source_updated_at || !valid_compact_rows(source,&mut value) {
                     return Err("invalid_payload".into());
                 }
-                if generated.as_ref().is_none_or(|v| &fetched > v) { generated = Some(fetched.clone()); }
                 // Match shared/freshness.ts using the response clock: a successful
                 // fetch does not refresh an old benchmark observation.
                 let mut status = "ok";
-                if let Some(observed) = value.source_updated_at.as_deref() {
-                    let parse = |s: &str| DateTime::parse_from_rfc3339(s).map_err(|_| "invalid_source_date");
-                    let age = parse(&fetched)? - parse(observed)?;
+                if let Some(observed) = observed {
+                    let age = fetched - observed;
                     if age > chrono::Duration::seconds(source.max_observation_age_seconds as i64)
                         || age < -chrono::Duration::minutes(5)
                     {
                         status = "stale";
                     }
                 }
+                let fetched = fetched.to_rfc3339_opts(SecondsFormat::Millis,true);
+                if generated.as_ref().is_none_or(|v| &fetched > v) { generated = Some(fetched.clone()); }
                 (status, fetched)
             };
             snapshots.push(PublicSource { id: &source.source, label: &source.label, page_url: &source.page_url,

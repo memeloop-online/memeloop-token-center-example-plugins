@@ -11,15 +11,17 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const [step, directory] = process.argv.slice(2);
 assert(directory);
 
-if (step === 'fetch') {
+const feeds = ['codexradar', 'deepswe', 'aixhan'];
+async function capture(id) {
+  const spec = SOURCE_SPECS[id];
   let responseBytes;
   let responseHeaders;
   const service = new SnapshotService({
-    sources: [SOURCE_SPECS.codexradar],
+    sources: [spec],
     policy: { retries: 0, bodyCapBytes: LIMIT },
     fetch: async (url, init) => {
       const response = await fetch(url, init);
-      if (String(url) !== CODEX_RADAR_ENDPOINT || !response.ok) return response;
+      if (String(url) !== spec.endpoint || !response.ok) return response;
       assert(response.body);
       const reader = response.body.getReader();
       const chunks = [];
@@ -31,7 +33,7 @@ if (step === 'fetch') {
           size += value.byteLength;
           if (size > LIMIT) {
             await reader.cancel();
-            throw new Error('Codex Radar live response exceeds the unchanged host cap');
+            throw new Error(`${id} live response exceeds the unchanged host cap`);
           }
           chunks.push(value);
         }
@@ -44,20 +46,31 @@ if (step === 'fetch') {
     },
   });
   const [source] = (await service.read(true)).sources;
-  assert(source?.error === null && source.rows.length, source?.error ?? 'No completed public Radar rows');
+  assert(source?.error === null && source.rows.length, `${id}: ${source?.error ?? 'no rows'}`);
   assert(responseBytes?.length && responseBytes.length <= LIMIT);
   assert(Number.isFinite(Date.parse(responseHeaders.date)), 'The live response must carry its HTTP collection date');
-  await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, 'response.json'), responseBytes, { mode: 0o600 });
-  await writeFile(join(directory, 'headers.json'), JSON.stringify(responseHeaders));
-  await writeFile(join(directory, 'node.json'), JSON.stringify({
+  await writeFile(join(directory, `${id}.body`), responseBytes, { mode: 0o600 });
+  await writeFile(join(directory, `${id}.headers`), JSON.stringify(responseHeaders));
+  await writeFile(join(directory, `${id}.json`), JSON.stringify({
     source, responseSha256: sha256(responseBytes), responseBytes: responseBytes.length,
   }));
+}
+if (step === 'fetch') {
+  await mkdir(directory, { recursive: true });
+  await Promise.all(feeds.map(capture));
 } else if (step === 'compare') {
   const readJson = async file => JSON.parse(await readFile(join(directory, file), 'utf8'));
-  const node = await readJson('node.json');
+  const node = await readJson('codexradar.json');
   const guest = await readJson('guest.json');
-  const headers = await readJson('headers.json');
+  const headers = await readJson('codexradar.headers');
+  for (const id of feeds) {
+    const expected = await readJson(`${id}.json`);
+    const actual = guest.feeds[id];
+    assert.equal(actual.responseSha256, expected.responseSha256);
+    assert.equal(actual.rows, expected.source.rows.length);
+    assert.equal(actual.sourceUpdatedAt, expected.source.sourceUpdatedAt);
+    assert.equal(actual.status, expected.source.status);
+  }
   assert.equal(guest.responseSha256, node.responseSha256);
   assert.equal(guest.responseBytes, node.responseBytes);
   assert.equal(guest.source.status, 'ok');
@@ -79,6 +92,7 @@ if (step === 'fetch') {
     canonicalRowsSha256: sha256(JSON.stringify(guest.source.rows)),
     nodeGuestRowAndTimeParity: true,
     limits: guest.limits,
+    feeds: guest.feeds,
   };
   if (evidence.matchesInitialPublicReceipt) {
     assert.equal(evidence.responseBytes, 158_692);

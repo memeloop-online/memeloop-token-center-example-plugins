@@ -1,4 +1,5 @@
-use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
+use crate::object::Object;
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::borrow::Cow;
@@ -7,7 +8,7 @@ use std::borrow::Cow;
 #[serde(rename_all = "camelCase")]
 pub struct Payload<'a> {
     #[serde(borrow)]
-    provider_timelines: Vec<Timeline<'a>>,
+    provider_timelines: Vec<Object<Timeline<'a>>>,
 }
 
 #[derive(Deserialize)]
@@ -15,9 +16,9 @@ struct Timeline<'a> {
     #[serde(borrow, default)]
     name: Option<Cow<'a, str>>,
     #[serde(borrow, default)]
-    latest: Option<Observation<'a>>,
+    latest: Option<Object<Observation<'a>>>,
     #[serde(borrow, default)]
-    items: Vec<Observation<'a>>,
+    items: Vec<Object<Observation<'a>>>,
 }
 
 #[derive(Deserialize)]
@@ -54,21 +55,50 @@ fn status(value: &str) -> &str {
     match value { "operational" | "degraded" | "error" => value, _ => "unknown" }
 }
 /// Render only retained observations. Compare at the same millisecond precision as the output.
-fn date(value: DateTime<FixedOffset>) -> String {
-    value.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Millis, true)
+fn date(value: DateTime<Utc>) -> String {
+    value.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+// Reuse a chrono-validated calendar day and offset across the dashboard.
+// Fractions, leap seconds, mixed zones and day boundaries use the full parser.
+fn clock(raw: &[u8]) -> Option<i64> {
+    if raw.len() != 25 || raw[13] != b':' || raw[16] != b':' { return None; }
+    let pair = |i: usize| {
+        let a = raw[i].wrapping_sub(b'0');
+        let b = raw[i+1].wrapping_sub(b'0');
+        if a > 9 || b > 9 { return None; }
+        Some(i64::from(a * 10 + b))
+    };
+    let (h,m,s) = (pair(11)?,pair(14)?,pair(17)?);
+    if h >= 24 || m >= 60 || s >= 60 { return None; }
+    Some(((h*60+m)*60+s)*1000)
+}
+
+fn parse_date<'a>(value: &'a str, day: &mut Option<(&'a [u8], i64)>) -> Option<DateTime<Utc>> {
+    let raw = value.as_bytes();
+    let time = clock(raw);
+    if let (Some(t), Some((reference, midnight))) = (time, *day)
+        && raw[..11] == reference[..11] && raw[19..] == reference[19..]
+    {
+        return DateTime::from_timestamp_millis(midnight+t);
+    }
+    let parsed = DateTime::parse_from_rfc3339(value).ok()?.with_timezone(&Utc);
+    if let Some(t) = time { *day = Some((raw,parsed.timestamp_millis()-t)); }
+    Some(parsed)
 }
 
 pub fn rows(body: Payload<'_>) -> Result<(Option<String>, Vec<Value>), String> {
     let mut result = Vec::new();
     let mut updated = None;
-    for timeline in &body.provider_timelines {
+    let mut day = None;
+    for Object(timeline) in &body.provider_timelines {
         let mut newest = None;
         let mut newest_ms = None;
         let mut history = Vec::with_capacity(7);
-        for observation in timeline.latest.iter().chain(&timeline.items) {
-            let parsed = observation.checked_at.as_deref().and_then(|v| DateTime::parse_from_rfc3339(v).ok());
+        for Object(observation) in timeline.latest.iter().chain(&timeline.items) {
+            let parsed = observation.checked_at.as_deref().and_then(|v| parse_date(v,&mut day));
             let ms = parsed.map(|at| at.timestamp_millis());
-            if let (Some(ms), Some(at)) = (ms, parsed) {
+            if let (Some(ms),Some(at)) = (ms,parsed) {
                 // Preserve the declared latest/first observation on timestamp ties.
                 match history.binary_search_by(|(saved, _, _)| ms.cmp(saved)) {
                     Err(index) if index < 6 => {
@@ -95,7 +125,7 @@ pub fn rows(body: Payload<'_>) -> Result<(Option<String>, Vec<Value>), String> {
             "latencyMs":latency(observation.latency_ms),"pingLatencyMs":latency(observation.ping_latency_ms),
             "checkedAt":checked,"message":optional(observation.message.as_deref())});
         for (index, (_, at, previous)) in history.into_iter().enumerate() {
-            row[format!("sample{index}At")] = json!(date(at));
+            row[format!("sample{index}At")] = if index == 0 { row["checkedAt"].clone() } else { Value::String(date(at)) };
             row[format!("sample{index}Status")] = json!(status(&super::clean_text(previous.status.as_deref()).to_lowercase()));
             row[format!("sample{index}LatencyMs")] = json!(latency(previous.latency_ms));
         }
