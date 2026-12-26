@@ -27,7 +27,7 @@ impl memeloop::token_center::host::Host for State {
         assert!(body.is_empty());
         let headers: Value = serde_json::from_str(&headers).unwrap();
         assert_eq!(headers.as_object().unwrap().len(), 2);
-        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.5.0 (public-readonly)");
+        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.5.1 (public-readonly)");
         let config: Value = serde_json::from_str(include_str!("../../component/sources.json")).unwrap();
         let source = config["sources"].as_array().unwrap().iter()
             .find(|s| s["endpoint"] == url || s["robotsUrl"] == url).expect("exact approved URL");
@@ -79,7 +79,7 @@ impl memeloop::token_center::host::Host for State {
             let document = format!("<html><body><!--{prefix}-->{board}</body></html>");
             assert_eq!(document.len(), SIZE);
             bytes = document.into_bytes();
-        } else if !frontier && !robots && matches!(self.mode, "public_sizes" | "near_cap") {
+        } else if !frontier && !robots && matches!(self.mode, "public_sizes" | "near_cap" | "live_radar") {
             bytes = public_size_fixture(source["source"].as_str().unwrap(), bytes, self.mode == "near_cap");
         }
         if !robots && self.mode == "body_cap" && source["source"] == "codexradar" { return Err("plugin HTTP response exceeds its configured body limit".into()); }
@@ -131,6 +131,17 @@ impl memeloop::token_center::host::Host for State {
 fn public_size_fixture(source: &str, bytes: Vec<u8>, near_cap: bool) -> Vec<u8> {
     let mut value: Value = serde_json::from_slice(&bytes).unwrap();
     let target = match source {
+        "codexradar" if !near_cap => {
+            let row = value["rows"][0].clone();
+            value["configurations"] = json!(53);
+            value["rows"] = json!((0..53).map(|i| {
+                let mut r = row.clone();
+                r["model"] = json!(format!("synthetic-radar-{i}"));
+                r["details"] = json!((0..30).map(|j| json!({"index":j,"score":80.5,"notes":"unused upstream metadata"})).collect::<Vec<_>>());
+                r
+            }).collect::<Vec<_>>());
+            196_402
+        },
         "deepswe" => {
             let row = value["rows"][0].clone();
             value["rows"] = json!((0..70).map(|i| { let mut r = row.clone(); r["model"] = json!(format!("synthetic-{i}")); r }).collect::<Vec<_>>());
@@ -139,7 +150,7 @@ fn public_size_fixture(source: &str, bytes: Vec<u8>, near_cap: bool) -> Vec<u8> 
         "aixhan" => {
             if !near_cap {
                 let timeline = value["providerTimelines"][0].clone();
-                value["providerTimelines"] = json!((0..22).map(|i| {
+                value["providerTimelines"] = json!((0..28).map(|i| {
                     let mut timeline = timeline.clone();
                     let mut item = timeline["items"][0].clone();
                     item["id"] = json!(format!("synthetic-{i:02}"));
@@ -153,7 +164,7 @@ fn public_size_fixture(source: &str, bytes: Vec<u8>, near_cap: bool) -> Vec<u8> 
                     timeline["latest"] = timeline["items"][59].clone();
                     timeline
                 }).collect::<Vec<_>>());
-                441_710
+                553_374
             } else {
             let timeline = value["providerTimelines"][0].clone();
             value["providerTimelines"] = json!((0..14).map(|i| {
@@ -278,7 +289,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(snapshot["sources"][1]["status"], "stale");
             assert_eq!(snapshot["sources"][2]["status"], "stale");
             let health = &snapshot["sources"][2];
-            assert_eq!(health["rows"].as_array().unwrap().len(), 22);
+            assert_eq!(snapshot["sources"][0]["rows"].as_array().unwrap().len(), 53);
+            assert_eq!(snapshot["sources"][1]["rows"].as_array().unwrap().len(), 24);
+            assert_eq!(health["rows"].as_array().unwrap().len(), 24);
             assert!(health["rows"].as_array().unwrap().iter().all(|row| row["sample5At"].is_string()));
         }
         if mode == "fixture" {
@@ -407,7 +420,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write("component-bounds.json", serde_json::to_vec_pretty(&json!({
         "fuel":FUEL,"fixture_fuel_used":fuel_used,"measurements":measurements,"requires_service_data_fuel":100000000,"memory_bytes":MEMORY,"timeout_millis":TIMEOUT.as_millis(),
         "epoch_tick_millis":10,"body_limit":BODY_LIMIT,"shared_collect_normalize_budget":true,
-        "robots_html_over_text_limit":true,"html_robots_content_length":916003,"html_robots_gets":0,"head_405_501_fallback":true,"public_response_sizes":[94758,441710,471098],"robots_text_over_limit_rejected":true,"robots_404_410":true,
+        "robots_html_over_text_limit":true,"html_robots_content_length":916003,"html_robots_gets":0,"head_405_501_fallback":true,"public_response_sizes":[196402,94758,553374,471098],"robots_text_over_limit_rejected":true,"robots_404_410":true,
         "mixed_offset_ordering":true,"robots_denied_data_requests":0,"http_envelope_negatives":true
     }))?)?;
     println!("actual bounded Wasmtime component: fixture fuel {fuel_used}/{FUEL}, mixed offsets, robots zero data requests, envelope failures");
