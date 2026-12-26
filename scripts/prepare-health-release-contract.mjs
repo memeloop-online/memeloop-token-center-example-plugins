@@ -16,7 +16,8 @@ const raw = { ...primary, sources: [partial, ...primary.sources.slice(1), ...fro
 test('splits one collection into independently signed fallbacks and preserves a 502', () => {
   const bytes = releaseManifest(template, raw, observed);
   const endpoints = JSON.parse(bytes).contributions.service_data;
-  assert.deepEqual(endpoints[0].fallback.sources, raw.sources.slice(0, 3));
+  assert.deepEqual(endpoints[0].fallback.sources, [raw.sources[0], raw.sources[2]]);
+  assert.deepEqual(endpoints[2].fallback.sources, [raw.sources[1]]);
   assert.deepEqual(endpoints[1].fallback.sources, raw.sources.slice(3));
   assert.equal(endpoints[1].fallback.sources[0].rows.length, 33);
 });
@@ -33,7 +34,7 @@ test('preserves the complete Codex Radar round for fixed-host browser acceptance
   const radar = JSON.parse(bytes).contributions.service_data[0].fallback.sources[0];
   assert.deepEqual(radar, primary.sources[0]);
   assert.equal(radar.rows.length, 46);
-  assert.deepEqual(JSON.parse(bytes).contributions.service_data[0].fallback.sources[1], board);
+  assert.deepEqual(JSON.parse(bytes).contributions.service_data[2].fallback.sources[0], board);
   writeFileSync('component-release-manifest.json', bytes);
 });
 

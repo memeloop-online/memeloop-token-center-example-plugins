@@ -23,7 +23,9 @@ fn config(input: &str) -> Result<(Config, &'static str), String> {
     let approved: Value = serde_json::from_str(include_str!("../sources.json")).unwrap();
     let all = approved["sources"].as_array().unwrap();
     let configured = value["sources"].as_array().ok_or("invalid_config")?;
-    let collector = if configured == &all[..3] { "health-three-source-v1" }
+    let collector = if configured.len() == 2 && configured[0] == all[0] && configured[1] == all[2] { "health-radar-probes-v1" }
+        else if configured == &all[1..2] { "deepswe-v1" }
+        else if configured == &all[..3] { "health-three-source-v1" }
         else if configured == &all[3..] { "frontierphysics-v1" }
         else { return Err("unapproved_source_config".into()); };
     Ok((serde_json::from_value(value).map_err(|_| "invalid_config")?, collector))
@@ -306,7 +308,7 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
             let value = match result {
                 Ok((fetched,updated,rows)) => {
                     successful += 1;
-                    let encoded = if collector == "health-three-source-v1" {
+                    let encoded = if collector != "frontierphysics-v1" {
                         Some(serde_json::value::to_raw_value(&rows).map_err(|_| "component_output")?)
                     } else { None };
                     let rows = CompactRows { values: rows, encoded };
@@ -316,6 +318,9 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
                     rows:CompactRows { values:vec![], encoded:None },
                     error:Some(if SOURCE_ERRORS.contains(&error.as_str()) {error} else {"invalid_payload".into()}), attempts },
             };
+            if collector == "deepswe-v1" {
+                if let Some(error) = value.error { return Err(error); }
+            }
             values.push(value);
         }
         if successful == 0 { return Err("all_sources_failed".into()); }
@@ -323,7 +328,7 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
         if output.len() > 1048576 { return Err("body_limit".into()); }
         // Full DeepSWE configurations plus Radar and probe histories can
         // exceed 64 KiB. Only compact, exact-match snapshots are reused.
-        if output.len() <= 128 * 1024 && id == "health-three-source-v1" {
+        if output.len() <= 128 * 1024 && id != "frontierphysics-v1" {
             HANDOFF.set(Some(Handoff { bytes: output.clone(), sources: values }));
         }
         Ok(output)

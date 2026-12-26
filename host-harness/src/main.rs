@@ -283,33 +283,58 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             live.insert(id.to_owned(),(bytes,headers));
         }
         let manifest: Value = serde_json::from_str(include_str!("../../plugin.json"))?;
-        let config = manifest["contributions"]["service_data"][0]["component_adapter"]["config"].to_string();
-        let (mut store, bindings) = execution(&engine, &component, &linker, "live_radar", allow)?;
-        store.data_mut().live = live;
-        let guest = bindings.memeloop_token_center_service_data_v1();
-        let collected = guest.call_collect(&mut store, "health-three-source-v1", &config)?.expect("live response collect");
-        let collect_fuel = FUEL - store.get_fuel()?;
-        let normalized = guest.call_normalize(&mut store, "health-snapshot-v1", &config, &collected)?.expect("live response normalize");
-        assert!(Instant::now() < store.data().deadline);
-        assert!(collected.len() <= BODY_LIMIT && normalized.len() <= BODY_LIMIT);
-        let snapshot: Value = serde_json::from_str(&normalized)?;
-        let source = &snapshot["sources"][0];
-        assert_eq!(source["id"], "codexradar");
+        let mut limits = json!({});
+        let mut sources = json!({});
+        let mut rejection = None;
+        for endpoint in manifest["contributions"]["service_data"].as_array().unwrap() {
+            let name = endpoint["id"].as_str().unwrap();
+            if name == "frontierphysics" { continue; }
+            let adapter = &endpoint["component_adapter"];
+            let config = adapter["config"].to_string();
+            let (mut store, bindings) = execution(&engine, &component, &linker, "live_radar", allow)?;
+            for spec in adapter["config"]["sources"].as_array().unwrap() {
+                let id = spec["source"].as_str().unwrap();
+                store.data_mut().live.insert(id.into(), live.remove(id).unwrap());
+            }
+            let guest = bindings.memeloop_token_center_service_data_v1();
+            let result = guest.call_collect(&mut store, adapter["collector"].as_str().unwrap(), &config)?;
+            let collect_fuel = FUEL - store.get_fuel()?;
+            assert!(store.data().live.is_empty());
+            let compact_bytes = match result {
+                Ok(collected) => {
+                    let normalized = guest.call_normalize(&mut store, adapter["normalizer"].as_str().unwrap(), &config, &collected)?.expect("live response normalize");
+                    assert!(collected.len() <= BODY_LIMIT && normalized.len() <= BODY_LIMIT);
+                    let snapshot: Value = serde_json::from_str(&normalized)?;
+                    for item in snapshot["sources"].as_array().unwrap() {
+                        let id = item["id"].as_str().unwrap();
+                        assert!(sources[id].is_null());
+                        sources[id] = item.clone();
+                        feeds[id]["status"] = item["status"].clone();
+                        feeds[id]["sourceUpdatedAt"] = item["sourceUpdatedAt"].clone();
+                        feeds[id]["rows"] = json!(item["rows"].as_array().unwrap().len());
+                    }
+                    collected.len()
+                }
+                Err(error) => {
+                    assert!(name == "deepswe" && directory.ends_with("growth-oversized"), "{name}: {error}");
+                    assert_eq!(error, "invalid_payload");
+                    rejection = Some(error);
+                    0
+                }
+            };
+            assert!(Instant::now() < store.data().deadline);
+            limits[name] = json!({"fuel":FUEL,"collectFuel":collect_fuel,"totalFuel":FUEL-store.get_fuel()?,
+                "compactBytes":compact_bytes,"bodyBytes":BODY_LIMIT,"memoryBytes":MEMORY,"timeoutMillis":TIMEOUT.as_millis()});
+        }
+        assert!(live.is_empty());
+        let source = &sources["codexradar"];
         assert_eq!(source["status"], "ok");
         assert!(!source["rows"].as_array().unwrap().is_empty());
-        assert!(store.data().live.is_empty());
-        for item in snapshot["sources"].as_array().unwrap() {
-            let record = &mut feeds[item["id"].as_str().unwrap()];
-            record["status"] = item["status"].clone();
-            record["sourceUpdatedAt"] = item["sourceUpdatedAt"].clone();
-            record["rows"] = json!(item["rows"].as_array().unwrap().len());
-        }
         std::fs::write(directory.join("guest.json"), serde_json::to_vec(&json!({
-            "source":source, "deepswe":snapshot["sources"][1], "aixhan":snapshot["sources"][2],
+            "source":source, "deepswe":sources["deepswe"], "aixhan":sources["aixhan"], "deepsweError":rejection,
             "responseSha256":feeds["codexradar"]["responseSha256"],
             "responseBytes":feeds["codexradar"]["responseBytes"], "feeds":feeds,
-            "limits":{"fuel":FUEL,"collectFuel":collect_fuel,"totalFuel":FUEL-store.get_fuel()?,
-                "compactBytes":collected.len(),"bodyBytes":BODY_LIMIT,"memoryBytes":MEMORY,"timeoutMillis":TIMEOUT.as_millis()},
+            "limits":limits,
         }))?)?;
         return Ok(());
     }
@@ -318,7 +343,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut snapshots = Vec::new();
     let manifest: Value = serde_json::from_str(include_str!("../../plugin.json"))?;
     let endpoints = manifest["contributions"]["service_data"].as_array().unwrap();
-    let input = &endpoints[0]["component_adapter"]["config"].to_string();
+    // Retain the legacy combined contract as a cross-check for the split snapshots.
+    let registry: Value = serde_json::from_str(include_str!("../../component/sources.json"))?;
+    let input = &json!({"sources": &registry["sources"].as_array().unwrap()[..3]}).to_string();
     let frontier_input = &endpoints[1]["component_adapter"]["config"].to_string();
     assert_eq!(manifest["contributions"]["service_data"][0]["timeout_millis"], TIMEOUT.as_millis() as u64);
     for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "partial_duplicate", "partial_protocol", "partial_missing_score", "partial_round", "partial_configurations",
@@ -343,6 +370,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let snapshot: Value = serde_json::from_str(&normalized)?;
         snapshots.push(snapshot.clone());
         assert_eq!(snapshot["sources"].as_array().unwrap().len(), 3);
+        for index in [0, 2] {
+            let adapter = &endpoints[index]["component_adapter"];
+            let config = adapter["config"].to_string();
+            let (mut split, instance) = execution(&engine, &component, &linker, mode, allow)?;
+            let service = instance.memeloop_token_center_service_data_v1();
+            let result = service.call_collect(&mut split, adapter["collector"].as_str().unwrap(), &config)?;
+            if index == 2 && snapshot["sources"][1]["status"] == "error" {
+                assert_eq!(result.unwrap_err(), snapshot["sources"][1]["error"].as_str().unwrap());
+                continue;
+            }
+            let collected = result.expect("manifest collector");
+            let output = service.call_normalize(&mut split, adapter["normalizer"].as_str().unwrap(), &config, &collected)?.unwrap();
+            let actual: Value = serde_json::from_str(&output)?;
+            let expected = if index == 2 { json!([snapshot["sources"][1]]) }
+                else { json!([snapshot["sources"][0], snapshot["sources"][2]]) };
+            assert_eq!(actual["sources"], expected, "split endpoint changed {mode}");
+        }
         let full_fuel = FUEL - store.get_fuel()?;
         measurements.push(json!({"scenario":mode,"collect_fuel":collect_fuel,"normalize_fuel":full_fuel-collect_fuel,"full_fuel":full_fuel,"compact_bytes":collected.len()}));
         println!("scenario {mode}: collect {collect_fuel}, full {full_fuel}/{FUEL}");

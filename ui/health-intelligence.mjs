@@ -4,6 +4,7 @@ const RADAR_PROTOCOL = 'codex-four-weighted-150-v2';
 const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1', '1.4.2', '1.4.3', '1.5.0', '1.5.1', '1.5.2'];
 const COMPONENT_ID = 'health-intelligence';
 const ENDPOINT_ID = 'health-intelligence';
+const DEEPSWE_ENDPOINT = 'deepswe';
 const FRONTIER_ENDPOINT = 'frontierphysics';
 const TICK_INTERVAL_MS = 30 * 1000;
 const STALE_FETCH_AGE_MS = 20 * 60 * 1000;
@@ -47,7 +48,7 @@ export function runtimeSnapshot(response, now = Date.now(), endpointId = ENDPOIN
   }
   const data = response.data;
   const sources = snapshotSources(data);
-  if (endpointId === FRONTIER_ENDPOINT && (sources.length !== 1 || sources[0]?.id !== FRONTIER_ENDPOINT)) {
+  if ([FRONTIER_ENDPOINT, DEEPSWE_ENDPOINT].includes(endpointId) && (sources.length !== 1 || sources[0]?.id !== endpointId)) {
     throw new Error('Health data could not be verified');
   }
   const isPublished = freshness === 'unavailable' && provenance.source === 'fallback'
@@ -405,9 +406,11 @@ export function activateOperatorUi(host) {
 
     const [loads, setLoads] = useState({});
     const primary = loads[ENDPOINT_ID];
+    const swe = loads[DEEPSWE_ENDPOINT];
     const frontier = loads[FRONTIER_ENDPOINT];
-    const snapshots = [primary?.snapshot, frontier?.snapshot].filter(Boolean);
-    const refreshing = Boolean(primary?.loading || frontier?.loading);
+    const endpoints = [primary, swe, frontier];
+    const snapshots = endpoints.map(entry => entry?.snapshot).filter(Boolean);
+    const refreshing = endpoints.some(entry => entry?.loading);
     const [reloadKey, setReloadKey] = useState(0);
     const [metrics, setMetrics] = useState({});
     const [healthKey, setHealthKey] = useState('');
@@ -421,7 +424,7 @@ export function activateOperatorUi(host) {
     useEffect(() => {
       const controller = new AbortController();
       let active = true;
-      for (const endpoint of [ENDPOINT_ID, FRONTIER_ENDPOINT]) {
+      for (const endpoint of [ENDPOINT_ID, DEEPSWE_ENDPOINT, FRONTIER_ENDPOINT]) {
         const update = patch => {
           if (active) setLoads(current => ({ ...current, [endpoint]: { ...current[endpoint], ...patch } }));
         };
@@ -491,8 +494,9 @@ export function activateOperatorUi(host) {
     }, refreshing ? text(STRINGS.refreshing) : text(STRINGS.refresh));
 
     const sources = new Map();
-    for (const snapshot of snapshots) {
-      const endpoint = snapshot === frontier?.snapshot ? frontier : primary;
+    for (const endpoint of endpoints) {
+      const snapshot = endpoint?.snapshot;
+      if (!snapshot) continue;
       for (const source of snapshotSources(snapshot)) sources.set(source.id, { source, snapshot, loadFailed: Boolean(endpoint?.failure) });
     }
     const groupUpdatedAt = snapshots.filter(snapshot => !snapshot.publishedSnapshot).map(snapshot => snapshot.generatedAt).filter(Boolean).sort().at(-1);
@@ -626,11 +630,13 @@ export function activateOperatorUi(host) {
       h(Caption1, null, text(STRINGS.refreshHelp)),
       ['probes', 'benchmarks'].map(kind => {
         const grouped = [...sources.values()].filter(({ source }) => (sourceView(source.id)?.kind ?? 'benchmarks') === kind);
-        const state = kind === 'probes' ? endpointState(primary, text(STRINGS.loading))
-          : sources.has(FRONTIER_ENDPOINT) && !frontier?.failure ? null : endpointState(frontier, frontierLabel);
-        return grouped.length || state ? h('section', { key: kind, className: styles.section },
+        const states = (kind === 'probes' ? [endpointState(primary, text(STRINGS.loading))] : [
+          !sources.has(DEEPSWE_ENDPOINT) && endpointState(swe, 'DeepSWE'),
+          !sources.has(FRONTIER_ENDPOINT) && endpointState(frontier, frontierLabel),
+        ]).filter(Boolean);
+        return grouped.length || states.length ? h('section', { key: kind, className: styles.section },
           h(Text, { as: 'h3', size: 500, weight: 'semibold' }, text(STRINGS[kind])),
-          h('div', { className: mergeClasses(styles.grid, props.compact && styles.gridCompact) }, grouped.map(renderSource), state)) : null;
+          h('div', { className: mergeClasses(styles.grid, props.compact && styles.gridCompact) }, grouped.map(renderSource), ...states)) : null;
       }));
 
   }

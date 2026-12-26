@@ -1,6 +1,6 @@
 # Health service-data runtime contract
 
-The 1.2.1 manifest selects the real Rust Wasm component in `component/` through
+The manifest selects the real Rust Wasm component in `component/` through
 `component_adapter`. The Node runtime remains a reference implementation and
 Pages remains a separate public snapshot. The installed UI reads the host
 service-data envelope.
@@ -14,7 +14,7 @@ path, observation lifetime, and one versioned normalizer: `codexradar_four_v1`,
 `deepswe_v1`, `aixhan_v1`, or `frontierphysics_v1`. Unknown selectors fail closed.
 
 Authority comes from the verified manifest, never browser or tenant input.
-Plugin/endpoint identity is `mtc-health-intelligence` / `health-intelligence`.
+The plugin is `mtc-health-intelligence`; its endpoint groups are listed below.
 Every configured origin must already be in the signed HTTP capability.
 Configuration cannot grant network authority. Page, data and robots URLs share
 an origin; credentials, queries, fragments and redirects are rejected. Robots
@@ -99,8 +99,17 @@ Date fails closed. Upstream Date is not proof of local completion time. The UI
 continues to evaluate source observation age and host freshness separately.
 
 The existing verify workflow builds the actual component, executes it in
-Wasmtime with the new service-data-only host budget of 100,000,000 shared fuel, 32 MiB memory and a shared 30000 ms
-epoch/HTTP deadline. Representative observed-size fixtures use about 41.6M fuel; a structured combined-source near-1MiB case uses about 95.0M, leaving only about 5% headroom. These measurements do not guarantee every legal 1MiB JSON body will fit: exhaustion remains a bounded whole-call failure. This package requires that new host budget; the previous 5,000,000-fuel host is not sufficient for the observed source sizes. Traffic plugin fuel remains unchanged in the host. Scenarios cover mixed-offset latest-observation ordering,
+Wasmtime with 100,000,000 fuel, 32 MiB memory and a 30,000 ms epoch/HTTP deadline
+per endpoint. Collect and normalize share one store without resets. CI replays
+the same public Radar and AixHan responses alongside DeepSWE at 80, 96 and
+128 configurations. Only extra configurations are synthetic; original rows,
+timestamps and ranks by each selected metric are checked. Each endpoint must
+retain at least 10% fuel in every growth case. A separate 1 MiB small-object
+array must return `invalid_payload` without affecting either companion feed.
+The decoder stops on the presence of entry 129, including for mixed arrays;
+it never retries the board as a generic JSON tree. The HTTP envelope is still
+decoded in full. Other legal-size payloads can exhaust an endpoint's budget.
+Scenarios cover mixed-offset latest-observation ordering,
 robots denial with zero data calls, malformed base64, missing Date, HTML, HTTP
 status and redacted transport failures. CI compares normalized rows with the Node
 reference, and checks WIT equality against the pinned host. The exact manifest, fallback
@@ -134,13 +143,12 @@ FrontierPhysics task repository's code license does not establish a license for
 the website; the plugin links to the source and does not package its HTML.
 
 
-The installed UI reads two independent service-data endpoints. The legacy
-`health-intelligence` endpoint retains Radar, DeepSWE and AixHan. The
-`frontierphysics` endpoint uses the same component and schema with an
-independent 12-second deadline, refresh lease, cache entry and failure backoff.
-The worker visits the primary endpoint first. The UI displays each result as
-soon as it arrives; a FrontierPhysics transport failure cannot replace the
-primary snapshot. The public Pages snapshot continues to aggregate sources.
+The installed UI reads three independent service-data endpoints.
+`health-intelligence` serves Radar and AixHan. `deepswe` and `frontierphysics`
+each serve one leaderboard with their own refresh lease, deadline, cache entry
+and failure backoff. The UI displays each result as soon as it arrives.
+The old combined three-source collector is retained for parity checks but is
+not selected by the manifest. The public Pages snapshot still aggregates all sources.
 
 
 Codex Radar uses its public four-task results feed. The adapter accepts a completed

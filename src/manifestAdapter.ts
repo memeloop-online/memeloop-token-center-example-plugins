@@ -91,7 +91,7 @@ function serviceData(value: unknown): HealthIntelligenceServiceDataContribution 
     || candidate.id !== HEALTH_INTELLIGENCE_ENDPOINT_ID
     || candidate.url !== undefined
     || object(candidate.component_adapter)?.api_version !== 'component-v1'
-    || object(candidate.component_adapter)?.collector !== 'health-three-source-v1'
+    || object(candidate.component_adapter)?.collector !== 'health-radar-probes-v1'
     || object(candidate.component_adapter)?.normalizer !== 'health-snapshot-v1'
     || candidate.required_scope !== 'metrics:read'
     || candidate.cache_ttl_seconds !== 300

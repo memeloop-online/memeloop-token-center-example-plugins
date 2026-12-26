@@ -29,10 +29,13 @@ async function runGuest(target, bytes) {
   assert.deepEqual(result.source, live.source);
   assert.deepEqual(result.aixhan, live.aixhan);
   assert.equal(result.feeds.deepswe.responseSha256, createHash('sha256').update(bytes).digest('hex'));
-  assert.equal(result.limits.fuel, 100_000_000);
-  assert.equal(result.limits.bodyBytes, 1_048_576);
-  assert.equal(result.limits.memoryBytes, 32 * 1024 * 1024);
-  assert.equal(result.limits.timeoutMillis, 30_000);
+  assert.deepEqual(Object.keys(result.limits).sort(), ['deepswe', 'health-intelligence']);
+  for (const limit of Object.values(result.limits)) {
+    assert.equal(limit.fuel, 100_000_000);
+    assert.equal(limit.bodyBytes, 1_048_576);
+    assert.equal(limit.memoryBytes, 32 * 1024 * 1024);
+    assert.equal(limit.timeoutMillis, 30_000);
+  }
   return result;
 }
 
@@ -70,7 +73,8 @@ async function replay(target) {
   }
   return { target, actualConfigurations: count, syntheticConfigurations: rows.length - count,
     testedConfigurations: swe.rows.length, inputBytes: bytes.length, sourceUpdatedAt: swe.sourceUpdatedAt,
-    unchangedPublishedRows: true, rankingsMatch: true, limits, remainingFuel: limits.fuel - limits.totalFuel };
+    unchangedPublishedRows: true, rankingsMatch: true, limits,
+    remainingFuel: Math.min(...Object.values(limits).map(limit => limit.fuel - limit.totalFuel)) };
 }
 // A non-object first row exercises the former full-tree retry. Both live
 // companions must still refresh when the board is over the row limit.
@@ -79,13 +83,10 @@ async function oversizedBoard() {
   const prefix = '{"rows":[null';
   const objects = Math.floor((size - prefix.length - 2) / 3);
   const bytes = Buffer.from((prefix + ',{}'.repeat(objects) + ']}').padEnd(size));
-  const { deepswe: swe, limits } = await runGuest('oversized', bytes);
-  assert.equal(swe.status, 'error');
-  assert.equal(swe.error, 'invalid_payload');
-  assert.equal(swe.sourceUpdatedAt, null);
-  assert.equal(swe.fetchedAt, '');
-  assert.deepEqual(swe.rows, []);
-  return { objects, inputBytes: bytes.length, error: swe.error, companionOutputsUnchanged: true, limits };
+  const { deepswe, deepsweError, limits } = await runGuest('oversized', bytes);
+  assert.equal(deepswe, null);
+  assert.equal(deepsweError, 'invalid_payload');
+  return { objects, inputBytes: bytes.length, error: deepsweError, companionOutputsUnchanged: true, limits };
 }
 
 const evidence = { commit: process.env.GITHUB_SHA, liveFeeds: live.feeds, liveLimits: live.limits,
@@ -107,4 +108,4 @@ try {
   await writeFile('health-growth-evidence.json', JSON.stringify(evidence, null, 2) + '\n');
 }
 assert(evidence.growth.every(item => item.remainingFuel >= evidence.minimumRemainingFuel),
-  'Every growth case must pass with at least 10% shared fuel remaining');
+  'Every growth case must pass with at least 10% fuel remaining per endpoint');

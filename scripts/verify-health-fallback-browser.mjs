@@ -153,4 +153,4 @@ try {
   await browser.close();
 }
 
-console.log(`Worker disabled: revision ${revision} served both manifest fallbacks; Chromium passed at 1280 px, 390 px, and 320 px.`);
+console.log(`Worker disabled: revision ${revision} served all three manifest fallbacks; Chromium passed at 1280 px, 390 px, and 320 px.`);
