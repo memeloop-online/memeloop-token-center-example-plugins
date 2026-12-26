@@ -1,3 +1,4 @@
+use crate::object::Object;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -7,7 +8,7 @@ use std::borrow::Cow;
 #[serde(rename_all = "camelCase")]
 pub struct Payload<'a> {
     #[serde(borrow)]
-    provider_timelines: Vec<Timeline<'a>>,
+    provider_timelines: Vec<Object<Timeline<'a>>>,
 }
 
 #[derive(Deserialize)]
@@ -15,9 +16,9 @@ struct Timeline<'a> {
     #[serde(borrow, default)]
     name: Option<Cow<'a, str>>,
     #[serde(borrow, default)]
-    latest: Option<Observation<'a>>,
+    latest: Option<Object<Observation<'a>>>,
     #[serde(borrow, default)]
-    items: Vec<Observation<'a>>,
+    items: Vec<Object<Observation<'a>>>,
 }
 
 #[derive(Deserialize)]
@@ -90,11 +91,11 @@ pub fn rows(body: Payload<'_>) -> Result<(Option<String>, Vec<Value>), String> {
     let mut result = Vec::new();
     let mut updated = None;
     let mut day = None;
-    for timeline in &body.provider_timelines {
+    for Object(timeline) in &body.provider_timelines {
         let mut newest = None;
         let mut newest_ms = None;
         let mut history = Vec::with_capacity(7);
-        for observation in timeline.latest.iter().chain(&timeline.items) {
+        for Object(observation) in timeline.latest.iter().chain(&timeline.items) {
             let parsed = observation.checked_at.as_deref().and_then(|v| parse_date(v,&mut day));
             let ms = parsed.map(|at| at.timestamp_millis());
             if let (Some(ms),Some(at)) = (ms,parsed) {

@@ -90,11 +90,12 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
     let mut ranked = Vec::new();
     for item in input {
         if source.normalizer == "aixhan_v1" {
+            if !item.is_object() { continue; }
             let mut newest: Option<(Option<String>, &Value)> = None;
             let mut history: Vec<(String, &Value)> = Vec::with_capacity(6);
             let mut date_cache = std::collections::BTreeMap::<&str, Option<String>>::new();
             for value in item.get("latest").filter(|v| v.is_object()).into_iter()
-                .chain(item["items"].as_array().into_iter().flatten()) {
+                .chain(item["items"].as_array().into_iter().flatten().filter(|v| v.is_object())) {
                 let checked = value["checkedAt"].as_str().and_then(|raw|
                     date_cache.entry(raw).or_insert_with(|| date(&value["checkedAt"])).as_deref());
                 if let Some(at) = checked {
