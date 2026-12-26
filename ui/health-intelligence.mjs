@@ -1,14 +1,16 @@
 const PLUGIN_ID = 'mtc-health-intelligence';
 const RADAR_ENDPOINT = 'https://codexradar.com/data/codex-four-task-results.json';
 const RADAR_PROTOCOL = 'codex-four-weighted-150-v2';
-const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1', '1.4.2', '1.4.3', '1.5.0', '1.5.1'];
+const PLUGIN_VERSIONS = ['1.1.0', '1.2.0', '1.2.1', '1.3.0', '1.3.1', '1.3.2', '1.4.0', '1.4.1', '1.4.2', '1.4.3', '1.5.0', '1.5.1', '1.5.2'];
 const COMPONENT_ID = 'health-intelligence';
 const ENDPOINT_ID = 'health-intelligence';
+const DEEPSWE_ENDPOINT = 'deepswe';
 const FRONTIER_ENDPOINT = 'frontierphysics';
 const TICK_INTERVAL_MS = 30 * 1000;
 const STALE_FETCH_AGE_MS = 20 * 60 * 1000;
 export const MAX_SOURCES = 64;
-export const MAX_ROWS = 64;
+export const MAX_ROWS = 128;
+const STANDARD_MAX_ROWS = 64;
 const DEFAULT_SOURCE_ROWS = 24;
 export const MAX_CLOCK_SKEW_MS = 5 * 60_000;
 
@@ -46,7 +48,7 @@ export function runtimeSnapshot(response, now = Date.now(), endpointId = ENDPOIN
   }
   const data = response.data;
   const sources = snapshotSources(data);
-  if (endpointId === FRONTIER_ENDPOINT && (sources.length !== 1 || sources[0]?.id !== FRONTIER_ENDPOINT)) {
+  if ([FRONTIER_ENDPOINT, DEEPSWE_ENDPOINT].includes(endpointId) && (sources.length !== 1 || sources[0]?.id !== endpointId)) {
     throw new Error('Health data could not be verified');
   }
   const isPublished = freshness === 'unavailable' && provenance.source === 'fallback'
@@ -71,8 +73,11 @@ const STRINGS = {
   published: { en: 'Published snapshot', zh: '发布时快照' },
   openPage: { en: 'Open source page', zh: '打开来源页面' },
   fetchedAt: { en: 'Fetched', zh: '最近采集' },
-  sourceUpdatedAt: { en: 'Source observation', zh: '来源采样时间' },
+  sourceUpdatedAt: { en: 'Source updated', zh: '来源更新时间' },
+  leaderboardUpdatedAt: { en: 'Leaderboard generated', zh: '榜单生成时间' },
   emptyRows: { en: 'No source records available', zh: '暂无来源记录' },
+  records: { en: 'records', zh: '记录' },
+  configurations: { en: 'configurations', zh: '配置' },
   emptySources: { en: 'Awaiting source data', zh: '等待来源数据' },
   updated: { en: 'Updated', zh: '更新于' },
   unavailable: { en: 'Collection failed. The system will retry automatically.', zh: '本次采集失败，系统将自动重试。' },
@@ -85,11 +90,13 @@ const STRINGS = {
   degraded: { en: 'Degraded', zh: '降级' },
   unknown: { en: 'Unknown', zh: '未知' },
   sourceError: { en: 'Collection failed', zh: '采集失败' },
-  sourceOld: { en: 'Older source observations', zh: '来源采样较早' },
-  sourceUnknown: { en: 'Source time not provided', zh: '采样时间待提供' },
-  sourceOldHelp: { en: 'Collection succeeded. The source still publishes these older observations.', zh: '已取得来源数据；来源当前发布的采样时间较早。' },
+  sourceOld: { en: 'Older source observations', zh: '来源更新较早' },
+  leaderboardOld: { en: 'Older leaderboard', zh: '榜单较早' },
+  sourceUnknown: { en: 'Source time not provided', zh: '更新时间待提供' },
+  sourceOldHelp: { en: 'Collection succeeded. The source still publishes these older observations.', zh: '已取得来源数据；来源当前发布的时间较早。' },
+  leaderboardOldHelp: { en: 'Collection succeeded. The published leaderboard was generated earlier.', zh: '已取得榜单数据；来源当前发布的榜单生成时间较早。' },
   cachedHelp: { en: 'Showing a cached result. Collection has not produced a newer snapshot yet.', zh: '正在显示缓存结果，尚未取得新的采集快照。' },
-  missingHelp: { en: 'Source observation time awaits publication. Collection time is shown separately.', zh: '采样时间待来源提供，采集时间单独展示。' },
+  missingHelp: { en: 'Source update time awaits publication. Collection time is shown separately.', zh: '来源更新时间待提供，采集时间单独展示。' },
   noChart: { en: 'Open the records below for every value.', zh: '展开下方记录可查看完整数值。' },
   noMetric: { en: 'No valid values for this metric', zh: '此指标暂无有效数值' },
   history: { en: 'Recent response-start observations', zh: '近期开始响应耗时' },
@@ -163,9 +170,10 @@ function sourceRows(source) {
   if (!Array.isArray(source.rows)) return [];
   if (source.id === 'codexradar') {
     return source.endpoint === RADAR_ENDPOINT && source.rows.every(row => row?.protocol === RADAR_PROTOCOL)
-      ? source.rows.slice(0, MAX_ROWS) : [];
+      ? source.rows.slice(0, STANDARD_MAX_ROWS) : [];
   }
-  return source.rows.slice(0, source.id === 'frontierphysics' ? MAX_ROWS : DEFAULT_SOURCE_ROWS);
+  if (source.id === 'deepswe') return source.rows.slice(0, MAX_ROWS);
+  return source.rows.slice(0, source.id === 'frontierphysics' ? STANDARD_MAX_ROWS : DEFAULT_SOURCE_ROWS);
 }
 const rankingLabel = row => [row.name || row.model || row.key, row.effort, row.harness].filter(Boolean).join(' · ');
 
@@ -398,9 +406,11 @@ export function activateOperatorUi(host) {
 
     const [loads, setLoads] = useState({});
     const primary = loads[ENDPOINT_ID];
+    const swe = loads[DEEPSWE_ENDPOINT];
     const frontier = loads[FRONTIER_ENDPOINT];
-    const snapshots = [primary?.snapshot, frontier?.snapshot].filter(Boolean);
-    const refreshing = Boolean(primary?.loading || frontier?.loading);
+    const endpoints = [primary, swe, frontier];
+    const snapshots = endpoints.map(entry => entry?.snapshot).filter(Boolean);
+    const refreshing = endpoints.some(entry => entry?.loading);
     const [reloadKey, setReloadKey] = useState(0);
     const [metrics, setMetrics] = useState({});
     const [healthKey, setHealthKey] = useState('');
@@ -414,7 +424,7 @@ export function activateOperatorUi(host) {
     useEffect(() => {
       const controller = new AbortController();
       let active = true;
-      for (const endpoint of [ENDPOINT_ID, FRONTIER_ENDPOINT]) {
+      for (const endpoint of [ENDPOINT_ID, DEEPSWE_ENDPOINT, FRONTIER_ENDPOINT]) {
         const update = patch => {
           if (active) setLoads(current => ({ ...current, [endpoint]: { ...current[endpoint], ...patch } }));
         };
@@ -484,8 +494,9 @@ export function activateOperatorUi(host) {
     }, refreshing ? text(STRINGS.refreshing) : text(STRINGS.refresh));
 
     const sources = new Map();
-    for (const snapshot of snapshots) {
-      const endpoint = snapshot === frontier?.snapshot ? frontier : primary;
+    for (const endpoint of endpoints) {
+      const snapshot = endpoint?.snapshot;
+      if (!snapshot) continue;
       for (const source of snapshotSources(snapshot)) sources.set(source.id, { source, snapshot, loadFailed: Boolean(endpoint?.failure) });
     }
     const groupUpdatedAt = snapshots.filter(snapshot => !snapshot.publishedSnapshot).map(snapshot => snapshot.generatedAt).filter(Boolean).sort().at(-1);
@@ -497,11 +508,13 @@ export function activateOperatorUi(host) {
       : !entry?.snapshot ? h('div', { className: styles.card, role: 'status' },
           h(Spinner, { size: 'small', label })) : null;
 
+    const rowNoun = (source) => text(source.id === 'deepswe' ? STRINGS.configurations : STRINGS.records);
+
     const renderRecords = (source) => {
       const rows = sourceRows(source);
       if (!rows.length) return h(Caption1, null, text(sourceView(source.id)?.kind === 'benchmarks' ? STRINGS.noScores : STRINGS.emptyRows));
       return h('details', null,
-        h('summary', { style: { cursor: 'pointer', padding: '8px 0' } }, lang === 'zh' ? `查看全部 ${rows.length} 条记录` : `View all ${rows.length} records`),
+        h('summary', { style: { cursor: 'pointer', padding: '8px 0' } }, lang === 'zh' ? `查看全部 ${rows.length} 条${rowNoun(source)}` : `View all ${rows.length} ${rowNoun(source)}`),
         h('div', { className: styles.records }, rows.map((row, index) => h('article', {
           key: `${row?.key || 'record'}:${index}`, className: styles.record,
         }, h('dl', { className: styles.values }, (source.id === 'codexradar' ? RADAR_RECORD_FIELDS : columnsOf([row])).map(column => h(React.Fragment, { key: column },
@@ -539,8 +552,8 @@ export function activateOperatorUi(host) {
               'aria-label': `${source.label} ${lang === 'zh' ? '图表指标' : 'chart metric'}` },
               choices.map(value => h('option', { key: value, value }, columnLabel(value, source.id))))) : h(Text, { weight: 'semibold' }, label),
           direction ? h(Caption1, null, `${selectedMetric.unit} · ${text(STRINGS[direction])}`) : null,
-          count ? h(Caption1, null, lang === 'zh' ? `前 ${count} / 共 ${ranking.length} 条有效记录`
-            : `Top ${count} of ${ranking.length} scored records`) : null),
+          count ? h(Caption1, null, lang === 'zh' ? `前 ${count} / 共 ${ranking.length} 条有效${rowNoun(source)}`
+            : `Top ${count} of ${ranking.length} scored ${rowNoun(source)}`) : null),
         source.id === 'aixhan' ? h('div', { className: styles.cardHeader }, ['operational', 'degraded', 'error', 'unknown'].map(status =>
           h(Badge, { key: status, appearance: 'tint', color: ({ operational: 'success', degraded: 'warning', error: 'danger', unknown: 'subtle' })[status] },
             `${text(STRINGS[status])} ${rows.filter(row => (['operational','degraded','error'].includes(row.status) ? row.status : 'unknown') === status).length}`))) : null,
@@ -579,19 +592,22 @@ export function activateOperatorUi(host) {
       const sourceHref = safeSourceHref(source.pageUrl);
       const metaItems = [
         `${text(STRINGS.fetchedAt)}: ${formatDate(incompatibleRadar ? null : collectionTime)}`,
-        `${view?.kind === 'probes' ? (lang === 'zh' ? '最近探测' : 'Latest check') : (lang === 'zh' ? '来源更新时间' : 'Source updated')}: ${formatDate(incompatibleRadar ? null : source.sourceUpdatedAt, view?.dateOnly)}`,
+        `${view?.kind === 'probes' ? (lang === 'zh' ? '最近探测' : 'Latest check')
+          : source.id === 'deepswe' ? text(STRINGS.leaderboardUpdatedAt)
+            : text(STRINGS.sourceUpdatedAt)}: ${formatDate(incompatibleRadar ? null : source.sourceUpdatedAt, view?.dateOnly)}`,
       ];
       if (radar) for (const field of ['roundId', 'protocol', 'authorStartedAt', 'authorCompletedAt', 'scoreSnapshotAt']) {
         metaItems.push(`${columnLabel(field, source.id)}: ${formatCell(field, radar[field])}`);
       }
       if (source.error || status === 'error') metaItems.push(text(STRINGS.unavailable));
-      if (status === 'sourceOld') metaItems.push(text(STRINGS.sourceOldHelp));
+      if (status === 'sourceOld') metaItems.push(text(source.id === 'deepswe' ? STRINGS.leaderboardOldHelp : STRINGS.sourceOldHelp));
       if (status === 'sourceUnknown') metaItems.push(text(STRINGS.missingHelp));
       if (status === 'stale') metaItems.push(text(STRINGS.cachedHelp));
       return h('section', { key: source.id || source.label, className: styles.card },
         h('div', { className: styles.cardHeader },
           h(Text, { as: 'h4', size: 500, weight: 'semibold' }, source.label),
-          h(Badge, { appearance: 'filled', color: BADGE_COLORS[status] }, text(status === 'error' ? STRINGS.sourceError : STRINGS[status]))),
+          h(Badge, { appearance: 'filled', color: BADGE_COLORS[status] }, text(status === 'error' ? STRINGS.sourceError
+            : status === 'sourceOld' && source.id === 'deepswe' ? STRINGS.leaderboardOld : STRINGS[status]))),
         view?.scope ? h(Caption1, null, text(STRINGS[view.scope])) : null,
         renderCharts(source),
         renderRecords(source),
@@ -614,11 +630,13 @@ export function activateOperatorUi(host) {
       h(Caption1, null, text(STRINGS.refreshHelp)),
       ['probes', 'benchmarks'].map(kind => {
         const grouped = [...sources.values()].filter(({ source }) => (sourceView(source.id)?.kind ?? 'benchmarks') === kind);
-        const state = kind === 'probes' ? endpointState(primary, text(STRINGS.loading))
-          : sources.has(FRONTIER_ENDPOINT) && !frontier?.failure ? null : endpointState(frontier, frontierLabel);
-        return grouped.length || state ? h('section', { key: kind, className: styles.section },
+        const states = (kind === 'probes' ? [endpointState(primary, text(STRINGS.loading))] : [
+          !sources.has(DEEPSWE_ENDPOINT) && endpointState(swe, 'DeepSWE'),
+          !sources.has(FRONTIER_ENDPOINT) && endpointState(frontier, frontierLabel),
+        ]).filter(Boolean);
+        return grouped.length || states.length ? h('section', { key: kind, className: styles.section },
           h(Text, { as: 'h3', size: 500, weight: 'semibold' }, text(STRINGS[kind])),
-          h('div', { className: mergeClasses(styles.grid, props.compact && styles.gridCompact) }, grouped.map(renderSource), state)) : null;
+          h('div', { className: mergeClasses(styles.grid, props.compact && styles.gridCompact) }, grouped.map(renderSource), ...states)) : null;
       }));
 
   }

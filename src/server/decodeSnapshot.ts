@@ -57,7 +57,9 @@ function sourceMeta(value: Record<string, unknown>, id: SourceId): value is Reco
     && publicUrl(value.pageUrl)
     && publicUrl(value.endpoint)
     && (value.status === 'ok' || value.status === 'stale' || value.status === 'error')
-    && date(value.fetchedAt)
+    && (date(value.fetchedAt) || (value.fetchedAt === '' && value.status === 'error'
+      && text(value.error, 256) && value.sourceUpdatedAt === null
+      && Array.isArray(value.rows) && value.rows.length === 0))
     && (value.sourceUpdatedAt === null || date(value.sourceUpdatedAt))
     && boundedNumber(value.maxObservationAgeSeconds, 1, Number.MAX_SAFE_INTEGER)
     && number(value.attempts) && Number.isInteger(value.attempts) && boundedNumber(value.attempts, 0, 12)

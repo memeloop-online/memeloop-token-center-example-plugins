@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { MAX_SOURCES, FRONTIER_ROWS, MAX_CLOCK_SKEW_MS } from '../src/shared/limits.js';
+import { MAX_SOURCES, FRONTIER_ROWS, DEEPSWE_ROWS, MAX_CLOCK_SKEW_MS } from '../src/shared/limits.js';
 
 const url = new URL('../ui/health-intelligence.mjs', import.meta.url).href;
 const schema = JSON.parse(readFileSync(new URL('../schemas-health-intelligence.json', import.meta.url), 'utf8'));
@@ -82,7 +82,7 @@ describe('signed operator UI module', () => {
     expect(result.generatedAt).toBeNull();
     expect(result.sources.every((source: { fetchedAt: unknown; sourceUpdatedAt: unknown }) => source.fetchedAt === null && source.sourceUpdatedAt === null)).toBe(true);
     expect(response.data.generatedAt).toBe('1970-01-01T00:00:00.000Z');
-    expect(result.sources.map((source: { id: string }) => source.id)).toEqual(['codexradar', 'deepswe', 'aixhan']);
+    expect(result.sources.map((source: { id: string }) => source.id)).toEqual(['codexradar', 'aixhan']);
     expect(result.sources.every((source: { status: string; rows: unknown[] }) => source.status === 'error' && source.rows.length === 0)).toBe(true);
   });
   it('preserves source dates in a published fallback without claiming live freshness', async () => {
@@ -100,7 +100,7 @@ describe('signed operator UI module', () => {
     expect(result.sources[0]).toEqual(data.sources[0]);
   });
 
-  it('validates the two endpoint envelopes independently', async () => {
+  it('validates the three endpoint envelopes independently', async () => {
     const module = await import(url);
     const fallback = manifest.contributions.service_data[1].fallback;
     const provenance = { plugin_id: 'mtc-health-intelligence', endpoint_id: 'frontierphysics', freshness: 'unavailable' };
@@ -108,6 +108,10 @@ describe('signed operator UI module', () => {
     expect(module.runtimeSnapshot(envelope, Date.now(), 'frontierphysics').sources.map((source: { id: string }) => source.id))
       .toEqual(['frontierphysics']);
     expect(() => module.runtimeSnapshot(envelope)).toThrow();
+    const swe = { data: manifest.contributions.service_data[2].fallback, provenance: { ...provenance, endpoint_id: 'deepswe' } };
+    expect(module.runtimeSnapshot(swe, Date.now(), 'deepswe').sources[0].id).toBe('deepswe');
+    expect(() => module.runtimeSnapshot({ ...swe, data: fallback }, Date.now(), 'deepswe')).toThrow();
+    expect(() => module.runtimeSnapshot(swe)).toThrow();
   });
 
   it('activates using host React and Fluent and exposes the manifest component', async () => {
@@ -118,6 +122,7 @@ describe('signed operator UI module', () => {
     });
     expect(componentPackage.pluginId).toBe('mtc-health-intelligence');
     expect(componentPackage.compatiblePluginVersions).toContain('1.1.0');
+    expect(componentPackage.compatiblePluginVersions).toContain('1.5.2');
     expect(typeof componentPackage.components['health-intelligence']).toBe('function');
   });
 
@@ -174,6 +179,45 @@ describe('signed operator UI module', () => {
     expect(module.freshnessReason({ ...base, sourceUpdatedAt: '2026-11-04T20:29:00Z' }, now)).toBe('ok');
   });
 
+  it.each(['en-US', 'zh-CN'])('marks an older DeepSWE leaderboard without calling it a collection or cache issue for %s', async (locale) => {
+    const module = await import(url);
+    const badgeType = 'badge';
+    const badges: unknown[] = [];
+    const now = Date.now();
+    const snapshot = { generatedAt: new Date(now).toISOString(), sources: [{
+      id: 'deepswe', label: 'DeepSWE', status: 'ok',
+      fetchedAt: new Date(now).toISOString(),
+      sourceUpdatedAt: new Date(now - 25 * 86_400_000).toISOString(),
+      maxObservationAgeSeconds: 14 * 86_400,
+      rows: [{ key: 'cfg', model: 'Model', passRate: 0.5 }],
+    }] };
+    let stateIndex = 0;
+    const componentPackage = module.activateOperatorUi({
+      React: {
+        createElement: (type: unknown, _props: unknown, ...children: unknown[]) => {
+          if (type === badgeType) badges.push(...children);
+          return { type, children };
+        },
+        useEffect: () => {},
+        useMemo: (factory: () => unknown) => factory(),
+        useState: (initial: unknown) => {
+          const value = stateIndex++ === 0 ? { 'health-intelligence': { snapshot } }
+            : initial === true ? false : typeof initial === 'function' ? initial() : initial;
+          return [value, () => {}];
+        },
+      },
+      Fluent: {
+        makeStyles: () => () => ({}), mergeClasses: () => '', tokens: {}, Badge: badgeType,
+      },
+      defineOperatorUiPackage: (value: unknown) => value,
+    });
+    componentPackage.components['health-intelligence']({ locale, api: {} });
+    const expected = locale === 'zh-CN' ? '榜单较早' : 'Older leaderboard';
+    expect(badges).toContain(expected);
+    expect(badges).not.toContain('Collection failed');
+    expect(badges).not.toContain('Cached result');
+  });
+
   it('charts source values in their own units and leaves missing observations as gaps', async () => {
     const module = await import(url);
     const option = module.comparisonOption({ rows: [{ model: '<img>', effort: 'high', passRate: 0.741 }, { model: 'missing', passRate: null }] }, 'passRate', 'Pass rate', { compact: true });
@@ -214,6 +258,27 @@ describe('signed operator UI module', () => {
     expect(option.xAxis.min).toBe(0);
     expect(option.xAxis.max).toBe(100);
     expect(module.comparisonOption(source, 'unsupportedMetric', 'Unknown')).toBeNull();
+  });
+
+  it('ranks every returned DeepSWE configuration by the selected metric before charting the first twelve', async () => {
+    const module = await import(url);
+    const rows = Array.from({ length: 70 }, (_, index) => ({
+      key: `cfg-${index}`, model: `Model ${index}`, harness: 'mini-swe-agent', config: `cfg-${index}`,
+      passRate: index / 100, passAt4: Math.min(1, (index + 1) / 70),
+      averageCostUsd: index === 69 ? 0.5 : index + 1,
+    }));
+    const source = { id: 'deepswe', rows };
+    expect(module.rankedRows(source, 'passRate')).toHaveLength(70);
+    const ranked = module.rankedRows(source, 'averageCostUsd');
+    expect(ranked).toHaveLength(70);
+    expect(ranked[0].key).toBe('cfg-69');
+    const option = module.comparisonOption(source, 'averageCostUsd', 'Avg cost (USD)');
+    expect(option.series[0].data).toHaveLength(12);
+    expect(option.series[0].data[0]).toBe(0.5);
+    expect(option.yAxis.data[0]).toContain('Model 69');
+    const passRate = module.comparisonOption(source, 'passRate', 'Pass rate');
+    expect(passRate.series[0].data).toHaveLength(12);
+    expect(passRate.series[0].data[0]).toBeCloseTo(69);
   });
 
   it('wraps complete source labels and formats tooltip values without changing chart data', async () => {
@@ -261,10 +326,19 @@ describe('signed operator UI module', () => {
     const module = await import(url);
     expect(module.MAX_SOURCES).toBe(MAX_SOURCES);
     expect(schema.properties.sources.maxItems).toBe(MAX_SOURCES);
-    expect(module.MAX_ROWS).toBe(FRONTIER_ROWS);
+    expect(module.MAX_ROWS).toBe(DEEPSWE_ROWS);
     expect(module.MAX_CLOCK_SKEW_MS).toBe(MAX_CLOCK_SKEW_MS);
     expect(module.snapshotSources({ sources: Array(MAX_SOURCES).fill({}) })).toHaveLength(MAX_SOURCES);
     expect(() => module.snapshotSources({ sources: Array(MAX_SOURCES + 1).fill({}) })).toThrow();
+    const radarRows = Array.from({ length: DEEPSWE_ROWS }, (_, index) => ({
+      key: String(index), protocol: 'codex-four-weighted-150-v2', combinedScore: index % 101,
+    }));
+    const radar = { id: 'codexradar', endpoint: 'https://codexradar.com/data/codex-four-task-results.json', rows: radarRows };
+    expect(module.rankedRows(radar, 'combinedScore')).toHaveLength(FRONTIER_ROWS);
+    expect(module.rankedRows({ id: 'frontierphysics', rows: Array.from({ length: DEEPSWE_ROWS },
+      (_, index) => ({ key: String(index), passRate: (index % 100) / 100 })) }, 'passRate')).toHaveLength(FRONTIER_ROWS);
+    expect(module.rankedRows({ id: 'aixhan', rows: Array.from({ length: 30 },
+      (_, index) => ({ key: String(index), latencyMs: index + 1 })) }, 'latencyMs')).toHaveLength(24);
     const now = Date.parse('2026-09-19T00:00:00Z');
     expect(module.isRuntimeStale({ fetchedAt: new Date(now + MAX_CLOCK_SKEW_MS + 1).toISOString(),
       sourceUpdatedAt: null, maxObservationAgeSeconds: 60 }, now)).toBe(true);

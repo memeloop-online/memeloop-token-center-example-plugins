@@ -48,7 +48,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Build and execute the real service-data component
         run: |
-          cargo build --locked --release --target wasm32-unknown-unknown -p mtc-health-component
+          cargo build --locked --profile health-wasm --target wasm32-unknown-unknown -p mtc-health-component
           cargo run --locked --release -p health-componentize
           cargo run --locked --release -p health-host-harness --bin health-host-harness
           node scripts/verify-component.mjs

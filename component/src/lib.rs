@@ -23,7 +23,9 @@ fn config(input: &str) -> Result<(Config, &'static str), String> {
     let approved: Value = serde_json::from_str(include_str!("../sources.json")).unwrap();
     let all = approved["sources"].as_array().unwrap();
     let configured = value["sources"].as_array().ok_or("invalid_config")?;
-    let collector = if configured == &all[..3] { "health-three-source-v1" }
+    let collector = if configured.len() == 2 && configured[0] == all[0] && configured[1] == all[2] { "health-radar-probes-v1" }
+        else if configured == &all[1..2] { "deepswe-v1" }
+        else if configured == &all[..3] { "health-three-source-v1" }
         else if configured == &all[3..] { "frontierphysics-v1" }
         else { return Err("unapproved_source_config".into()); };
     Ok((serde_json::from_value(value).map_err(|_| "invalid_config")?, collector))
@@ -33,6 +35,11 @@ fn date(value: &Value) -> Option<String> {
 }
 fn text(value: &Value) -> String {
     clean_text(value.as_str())
+}
+fn canonical_text(s: &str) -> bool {
+    if s.is_empty() || s.trim().len() != s.len() { return false; }
+    if s.is_ascii() { return s.len() <= 160 && !s.bytes().any(|b| b.is_ascii_control()); }
+    s.chars().count() <= 160 && !s.chars().any(char::is_control)
 }
 fn clean_text(value: Option<&str>) -> String {
     let raw = value.unwrap_or("");
@@ -59,13 +66,7 @@ mod deepswe;
 
 fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
     if source.normalizer == "codexradar_four_v1" { return radar::rows(body); }
-    if source.normalizer == "deepswe_v1" {
-        match serde_json::from_slice(body) {
-            Ok(object::Object(data)) => return deepswe::rows(source, data),
-            Err(error) if !error.is_data() => return Err("invalid_json".into()),
-            Err(_) => {} // Keep the tolerant path for malformed individual rows.
-        }
-    }
+    if source.normalizer == "deepswe_v1" { return deepswe::rows(body); }
     if source.normalizer == "aixhan_v1" {
         // The typed fast path ignores fields outside the projection. If an
         // individual field changes type, preserve the tolerant legacy parsing.
@@ -74,23 +75,16 @@ fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>
             Err(error) if !error.is_data() => return Err("invalid_json".into()),
             Err(_) => {}
         }
-    }
+    } else { return Err("invalid_normalizer".into()); }
     let body: Value = serde_json::from_slice(body).map_err(|_| "invalid_json")?;
-    rows(source, &body)
+    tolerant_timelines(&body)
 }
 
-fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), String> {
-    let (key, updated) = match source.normalizer.as_str() {
-        "deepswe_v1" => ("rows", date(&body["generated_at"])),
-        "aixhan_v1" => ("providerTimelines", None),
-        _ => return Err("invalid_normalizer".into()),
-    };
-    let input = body[key].as_array().ok_or("invalid_payload")?;
+fn tolerant_timelines(body: &Value) -> Result<(Option<String>, Vec<Value>), String> {
+    let input = body["providerTimelines"].as_array().ok_or("invalid_payload")?;
     let mut result = Vec::new();
-    let mut ranked = Vec::new();
     for item in input {
-        if source.normalizer == "aixhan_v1" {
-            if !item.is_object() { continue; }
+        if item.is_object() {
             let mut newest: Option<(Option<String>, &Value)> = None;
             let mut history: Vec<(String, &Value)> = Vec::with_capacity(6);
             let mut date_cache = std::collections::BTreeMap::<&str, Option<String>>::new();
@@ -133,39 +127,12 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
                 row[format!("sample{index}LatencyMs")] = bounded(&observation["latencyMs"],86400000.0);
             }
             result.push(row);
-        } else {
-            let model = text(&item["model"]);
-            let mut effort = text(&item["reasoning_effort"]);
-            if effort.is_empty() { effort = "unspecified".into(); }
-            if model.is_empty() { continue; }
-            let Some(rate) = fraction(&item["pass_rate"]) else { continue; };
-            let config = text(&item["config"]);
-            let harness = text(&item["harness"]);
-            let id: String = if !config.is_empty() { config.clone() } else {
-                let mut key = format!("{model}:{effort}");
-                if !harness.is_empty() { key.push(':'); key.push_str(&harness); }
-                key.chars().take(180).collect()
-            };
-            ranked.push((rate,id,item,model,effort,config,harness));
         }
     }
-    // Stable ties preserve input order. Build the thirteen output fields only
-    // for the retained rows; the remaining candidates need only their rank.
-    ranked.sort_by(|a,b| b.0.partial_cmp(&a.0).unwrap().then_with(|| a.1.cmp(&b.1)));
-    for (rate,id,item,model,effort,config,harness) in ranked.into_iter().take(24) {
-        result.push(json!({"key":id,"model":model,"effort":effort,"passRate":rate,
-            "harness":(!harness.is_empty()).then_some(harness),"config":(!config.is_empty()).then_some(config),
-            "provider":nullable_text(&item["provider"]),"costBasis":nullable_text(&item["cost_basis"]),
-            "passAt4":fraction(&item["pass_at_4"]),"averageCostUsd":bounded(&item["mean_cost_usd"],1e6),
-            "outputTokens":bounded(&item["mean_output_tokens"],f64::MAX),
-            "agentSteps":bounded(&item["mean_agent_steps"],f64::MAX),"samples":samples(&item["n_attempted"])}));
-    }
     if !input.is_empty() && result.is_empty() { return Err("invalid_payload".into()); }
-    if source.normalizer == "aixhan_v1" {
-        fn rank(v: &Value) -> usize { match v["status"].as_str() { Some("error")=>0,Some("degraded")=>1,Some("unknown")=>2,_=>3 } }
-        result.sort_by(|a,b| rank(a).cmp(&rank(b)).then_with(|| a["key"].as_str().cmp(&b["key"].as_str())));
-    }
-    let updated = if source.normalizer == "aixhan_v1" { result.iter().filter_map(|v| v["checkedAt"].as_str()).max().map(str::to_owned) } else { updated };
+    use aixhan::rank;
+    result.sort_by(|a,b| rank(a).cmp(&rank(b)).then_with(|| a["key"].as_str().cmp(&b["key"].as_str())));
+    let updated = result.iter().filter_map(|v| v["checkedAt"].as_str()).max().map(str::to_owned);
     result.truncate(24);
     Ok((updated, result))
 }
@@ -200,7 +167,7 @@ struct HttpEnvelope<'a> {
     status: u64,
     headers: Value,
     #[serde(borrow)]
-    body_base64: Option<&'a str>,
+    body_base64: Option<&'a [u8]>,
 }
 // Only exact, static host errors cross the source boundary as finite codes.
 // Request failures share one code for connection errors and timeouts.
@@ -252,13 +219,30 @@ fn request(url: &str, robots: bool, html: bool, attempts: &mut u32) -> Result<(V
     let fetched = envelope.headers["date"].as_str().and_then(|v| DateTime::parse_from_rfc2822(v).ok()).map(|v| v.with_timezone(&chrono::Utc).to_rfc3339_opts(SecondsFormat::Millis,true));
     Ok((body,fetched))
 }
+// Cache only the canonical rows serialized here, never incoming raw JSON.
+// A cold normalize or any byte change deserializes values with no cache.
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct CompactRows {
+    values: Vec<Value>,
+    #[serde(skip)]
+    encoded: Option<Box<serde_json::value::RawValue>>,
+}
+impl Serialize for CompactRows {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match &self.encoded {
+            Some(encoded) => encoded.serialize(serializer),
+            None => self.values.serialize(serializer),
+        }
+    }
+}
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CompactSource {
     source: String,
     fetched_at: Option<String>,
     source_updated_at: Option<String>,
-    rows: Vec<Value>,
+    rows: CompactRows,
     error: Option<String>,
     attempts: u32,
 }
@@ -272,44 +256,25 @@ thread_local! {
 const SOURCE_ERRORS: &[&str] = &["network", "network_destination", "network_request",
     "network_response_read", "network_deadline", "invalid_http_envelope", "http_status", "body_limit",
     "content_type", "robots_unavailable", "robots_denied", "missing_source_date", "invalid_json", "invalid_payload"];
-// Rebuild only the bounded canonical rows through the same normalizers. Equality
-// rejects extra fields, altered keys, out-of-range numbers and unsorted rows.
+// Both the exact handoff and cold normalization validate all compact rows.
 fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
     if source.normalizer == "frontierphysics_v1" {
-        return frontier::valid(&mut value.rows, value.source_updated_at.as_deref());
+        // This validator can modify rows, so it must never reuse cached bytes.
+        return value.rows.encoded.is_none() && frontier::valid(&mut value.rows.values, value.source_updated_at.as_deref());
     }
+    let rows = &value.rows.values;
     if source.normalizer == "codexradar_four_v1" {
-        return radar::valid(&value.rows, value.source_updated_at.as_deref());
+        return radar::valid(rows, value.source_updated_at.as_deref());
     }
-    if value.rows.len() > 24 { return false; }
-    let input: Vec<Value> = value.rows.iter().map(|r| match source.normalizer.as_str() {
-        "deepswe_v1" => json!({"model":r["model"],"reasoning_effort":r["effort"],"pass_rate":r["passRate"],
-            "pass_at_4":r["passAt4"],"mean_cost_usd":r["averageCostUsd"],"mean_output_tokens":r["outputTokens"],
-            "mean_agent_steps":r["agentSteps"],"n_attempted":r["samples"],
-            "harness":r["harness"],"config":r["config"],"provider":r["provider"],"cost_basis":r["costBasis"]}),
-        _ => {
-            let history: Vec<Value> = (0..6).filter_map(|index| {
-                r.get(format!("sample{index}At")).map(|at| json!({"checkedAt":at,
-                    "status":r[format!("sample{index}Status")], "latencyMs":r[format!("sample{index}LatencyMs")]}))
-            }).collect();
-            json!({"items":history,"latest":{"id":r["key"],"name":r["name"],"model":r["model"],"type":r["providerType"],
-            "status":r["status"],"latencyMs":r["latencyMs"],"pingLatencyMs":r["pingLatencyMs"],
-            "checkedAt":r["checkedAt"],"message":r["message"]}})
-        },
-    }).collect();
-    let key = match source.normalizer.as_str() { "deepswe_v1" => "rows", _ => "providerTimelines" };
-    let mut body = json!({});
-    body[key] = Value::Array(input);
-    // sourceUpdatedAt covers all original observations, including rows removed
-    // by the 24-row ranking cap; its canonical date is validated separately.
-    rows(source, &body).is_ok_and(|(_, rows)| rows == value.rows)
+    if source.normalizer == "deepswe_v1" { return deepswe::valid(rows); }
+    source.normalizer == "aixhan_v1" && aixhan::valid(rows)
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PublicSource<'a> {
     id: &'a str, label: &'a str, page_url: &'a str, endpoint: &'a str, status: &'a str,
     fetched_at: String, source_updated_at: Option<String>, max_observation_age_seconds: u64,
-    attempts: u32, error: Option<String>, rows: Vec<Value>,
+    attempts: u32, error: Option<String>, rows: CompactRows,
 }
 
 #[derive(Serialize)]
@@ -343,17 +308,27 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
             let value = match result {
                 Ok((fetched,updated,rows)) => {
                     successful += 1;
+                    let encoded = if collector != "frontierphysics-v1" {
+                        Some(serde_json::value::to_raw_value(&rows).map_err(|_| "component_output")?)
+                    } else { None };
+                    let rows = CompactRows { values: rows, encoded };
                     CompactSource { source:source.source, fetched_at:Some(fetched), source_updated_at:updated, rows, error:None, attempts }
                 },
                 Err(error) => CompactSource { source:source.source, fetched_at:None, source_updated_at:None,
-                    rows:vec![], error:Some(if SOURCE_ERRORS.contains(&error.as_str()) {error} else {"invalid_payload".into()}), attempts },
+                    rows:CompactRows { values:vec![], encoded:None },
+                    error:Some(if SOURCE_ERRORS.contains(&error.as_str()) {error} else {"invalid_payload".into()}), attempts },
             };
+            if collector == "deepswe-v1" {
+                if let Some(error) = value.error { return Err(error); }
+            }
             values.push(value);
         }
         if successful == 0 { return Err("all_sources_failed".into()); }
         let output = serde_json::to_string(&values).map_err(|_| "component_output")?;
         if output.len() > 1048576 { return Err("body_limit".into()); }
-        if output.len() <= 65_536 && id == "health-three-source-v1" {
+        // Full DeepSWE configurations plus Radar and probe histories can
+        // exceed 64 KiB. Only compact, exact-match snapshots are reused.
+        if output.len() <= 128 * 1024 && id != "frontierphysics-v1" {
             HANDOFF.set(Some(Handoff { bytes: output.clone(), sources: values }));
         }
         Ok(output)
@@ -373,7 +348,7 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
         for (source,mut value) in config.sources.iter().zip(values) {
             if value.source != source.source || !(1..=3).contains(&value.attempts) { return Err("invalid_payload".into()); }
             let (status,fetched) = if let Some(error) = &value.error {
-                if !SOURCE_ERRORS.contains(&error.as_str()) || value.fetched_at.is_some() || value.source_updated_at.is_some() || !value.rows.is_empty() {
+                if !SOURCE_ERRORS.contains(&error.as_str()) || value.fetched_at.is_some() || value.source_updated_at.is_some() || !value.rows.values.is_empty() {
                     return Err("invalid_payload".into());
                 }
                 ("error", String::new())

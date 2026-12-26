@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { SnapshotService } from '../dist/server/server/fetcher.js';
+import { decodeSnapshot, SnapshotDecodeError } from '../dist/server/server/decodeSnapshot.js';
 const actual = { sources: ['component-snapshot.json', 'component-frontier-snapshot.json'].flatMap(path => JSON.parse(readFileSync(path,'utf8')).sources) };
 const fixtureFetch = async (url) => {
   const source = JSON.parse(readFileSync('component/sources.json','utf8')).sources.find(s => s.endpoint === String(url) || s.robotsUrl === String(url));
@@ -18,6 +19,20 @@ for(let i=0;i<actual.sources.length;i++) {
   assert.deepEqual(actual.sources[i].rows,reference.sources[i].rows);
   assert.equal(actual.sources[i].sourceUpdatedAt,reference.sources[i].sourceUpdatedAt);
   assert.equal(actual.sources[i].fetchedAt,reference.sources[i].fetchedAt);
+}
+const scenarios = JSON.parse(readFileSync('component-scenarios.json', 'utf8'));
+const partial = scenarios.filter(snapshot => snapshot.sources[1]?.id === 'deepswe'
+  && snapshot.sources[1].error === 'invalid_payload');
+assert(partial.length >= 2, 'expected malformed and oversized DeepSWE cases');
+for (const snapshot of partial) {
+  const now = Date.parse(snapshot.generatedAt);
+  assert.deepEqual(decodeSnapshot(snapshot, now), snapshot);
+  const failed = snapshot.sources[1];
+  assert.equal(failed.fetchedAt, '');
+  for (const patch of [{ status: 'ok' }, { sourceUpdatedAt: snapshot.generatedAt }, { rows: actual.sources[1].rows }]) {
+    const invalid = { ...snapshot, sources: [{ ...failed, ...patch }] };
+    assert.throws(() => decodeSnapshot(invalid, now), SnapshotDecodeError);
+  }
 }
 const bytes=readFileSync('plugin.wasm');
 assert.equal(bytes.subarray(0,8).toString('hex'),'0061736d0d000100');

@@ -29,7 +29,6 @@ export class InvalidPayloadError extends Error {
   }
 }
 
-const MAX_ROWS = 24;
 const MAX_TEXT = 160;
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -137,6 +136,8 @@ export function normalizeDeepSwe(payload: unknown): NormalizedDeepSwe {
   const body = record(payload);
   if (!body) throw new InvalidPayloadError();
   const rowValues = requiredArray(body.rows);
+  // Never publish a pass-rate shortlist as the cost or Pass@4 leaderboard.
+  if (rowValues.length > maxSourceRows('deepswe')) throw new InvalidPayloadError();
   const rows: DeepSweRow[] = [];
   for (const value of rowValues) {
     const row = record(value);
@@ -166,10 +167,11 @@ export function normalizeDeepSwe(payload: unknown): NormalizedDeepSwe {
     });
   }
   if (rowValues.length > 0 && rows.length === 0) throw new InvalidPayloadError();
-  rows.sort((left, right) => right.passRate - left.passRate || left.key.localeCompare(right.key));
+  rows.sort((left, right) => right.passRate - left.passRate
+    || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
   return {
     sourceUpdatedAt: isoDate(body.generated_at),
-    rows: rows.slice(0, MAX_ROWS),
+    rows,
   };
 }
 
@@ -238,5 +240,5 @@ export function normalizeAixHan(payload: unknown): NormalizedAixHan {
     .filter((value): value is string => value !== null)
     .sort()
     .at(-1) ?? null;
-  return { sourceUpdatedAt: newest, rows: rows.slice(0, MAX_ROWS) };
+  return { sourceUpdatedAt: newest, rows: rows.slice(0, maxSourceRows('aixhan')) };
 }

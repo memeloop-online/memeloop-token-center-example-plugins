@@ -14,6 +14,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let endpoint = &manifest["contributions"]["service_data"][0];
     let response = validator(&endpoint["response_schema"])?;
     assert!(response.is_valid(&endpoint["fallback"]));
+    let swe = &manifest["contributions"]["service_data"][2];
+    assert!(validator(&swe["response_schema"])?.is_valid(&swe["fallback"]));
     let frontier = &manifest["contributions"]["service_data"][1];
     let frontier_schema = validator(&frontier["response_schema"])?;
     assert!(frontier_schema.is_valid(&frontier["fallback"]));

@@ -28,7 +28,7 @@ describe('core contribution adapter', () => {
     });
     expect(result.serviceData).toMatchObject({
       id: HEALTH_INTELLIGENCE_ENDPOINT_ID,
-      componentAdapter: { api_version: 'component-v1', collector: 'health-three-source-v1', normalizer: 'health-snapshot-v1' },
+      componentAdapter: { api_version: 'component-v1', collector: 'health-radar-probes-v1', normalizer: 'health-snapshot-v1' },
       requiredScope: 'metrics:read',
       cacheTtlSeconds: 300,
       timeoutMillis: 30000,
@@ -36,7 +36,7 @@ describe('core contribution adapter', () => {
     });
     expect(result.serviceData.responseSchema).toMatchObject({ type: 'object' });
     expect(result.serviceData.fallback).toMatchObject({ schemaVersion: 1 });
-    expect(Array.isArray(result.serviceData.fallback.sources) ? result.serviceData.fallback.sources : []).toHaveLength(3);
+    expect(Array.isArray(result.serviceData.fallback.sources) ? result.serviceData.fallback.sources : []).toHaveLength(2);
   });
 
   it('rejects the removed executable/remote UI contract', () => {

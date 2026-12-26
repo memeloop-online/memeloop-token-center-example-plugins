@@ -91,7 +91,7 @@
         },
         "rows": {
           "type": "array",
-          "maxItems": 64,
+          "maxItems": 128,
           "items": {
             "type": "object",
             "required": [

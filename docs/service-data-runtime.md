@@ -1,6 +1,6 @@
 # Health service-data runtime contract
 
-The 1.2.1 manifest selects the real Rust Wasm component in `component/` through
+The manifest selects the real Rust Wasm component in `component/` through
 `component_adapter`. The Node runtime remains a reference implementation and
 Pages remains a separate public snapshot. The installed UI reads the host
 service-data envelope.
@@ -14,7 +14,7 @@ path, observation lifetime, and one versioned normalizer: `codexradar_four_v1`,
 `deepswe_v1`, `aixhan_v1`, or `frontierphysics_v1`. Unknown selectors fail closed.
 
 Authority comes from the verified manifest, never browser or tenant input.
-Plugin/endpoint identity is `mtc-health-intelligence` / `health-intelligence`.
+The plugin is `mtc-health-intelligence`; its endpoint groups are listed below.
 Every configured origin must already be in the signed HTTP capability.
 Configuration cannot grant network authority. Page, data and robots URLs share
 an origin; credentials, queries, fragments and redirects are rejected. Robots
@@ -67,7 +67,30 @@ The component accepts only the exact approved configuration in
 `component/sources.json`, also embedded in the signed manifest. HTTP uses
 fixed public GET/HEAD headers and no automatic retries. HEAD is restricted to the exact robots endpoints: successful HTML metadata and 404/410 skip the robots body, text robots use GET with the existing 65KiB limit, and HEAD 405/501 falls back to bounded GET. Other HEAD failures remain source errors. Robots and data requests for all
 the sources and normalization share the host execution deadline; endpoint
-`timeout_millis` is 30000, further bounded by the host execution timeout. Ordinary request, robots, JSON and normalization failures are isolated per source with a fixed error code, empty rows and unknown (empty) fetchedAt. Successful sources retain their actual HTTP Date and rows. All sources failing returns an error, preserving the host's durable last-good endpoint snapshot; Wasm traps also remain whole-call failures. Collection normalizes all input rows before ranking and truncating to 24, then emits a compact intermediate payload. Normalize validates its source order, dates, safe errors and canonical bounded rows before producing the unchanged public schema.
+`timeout_millis` is 30000, further bounded by the host execution timeout. Ordinary request, robots, JSON and normalization failures are isolated per source with a fixed error code, empty rows and unknown (empty) fetchedAt. Successful sources retain their actual HTTP Date and rows. All sources failing returns an error, preserving the host's durable last-good endpoint snapshot; Wasm traps also remain whole-call failures. Collection emits compact records, with up to 24 probe rows, 64 Radar or FrontierPhysics configurations, or 128 DeepSWE configurations. Normalize validates source order, dates, safe errors and canonical bounded rows.
+
+DeepSWE uses the [v1.1 leaderboard](https://deepswe.datacurve.ai/artifacts/v1.1/leaderboard-live.json)
+linked by the [official site](https://deepswe.datacurve.ai/). Its `generated_at`
+is the generation time of the board, not the latest job's finish time, a
+[changelog](https://deepswe.datacurve.ai/changelog) date or a successful collection.
+If absent the time remains unknown. A board older than 30 days remains visible
+as old even after a successful fetch. Each record represents one configuration;
+the chart ranks the returned configurations independently for each metric before
+showing the top twelve. An oversized board fails that source rather than
+silently dropping lower pass-rate configurations from the cost and Pass@4 rankings.
+The Wasm reader stops when a 129th entry is encountered, before decoding that
+entry. Non-object entries count against the bound and do not trigger a retry
+through an unbounded JSON tree.
+
+The verify workflow replays the same live Radar and AixHan responses with
+80, 96 and 128 DeepSWE configurations. It keeps all published configurations
+and adds marked copies of complete rows in a temporary directory only. If the
+board already exceeds a target, that case keeps all published rows. Each
+case gets a fresh instance and the same shared collect/normalize budget.
+`health-growth-evidence.json` records the measured fuel and input sizes; each
+supported growth case must leave at least 10% fuel. A separate 1 MiB array
+of tiny entries must fail only DeepSWE and preserve both companion outputs.
+These are measured workloads, not guarantees for arbitrary upstream shapes.
 
 The WIT has no clock import. The component requires a valid upstream HTTP Date
 for each successful data response and uses it for embedded `fetchedAt`; the
@@ -76,8 +99,17 @@ Date fails closed. Upstream Date is not proof of local completion time. The UI
 continues to evaluate source observation age and host freshness separately.
 
 The existing verify workflow builds the actual component, executes it in
-Wasmtime with the new service-data-only host budget of 100,000,000 shared fuel, 32 MiB memory and a shared 30000 ms
-epoch/HTTP deadline. Representative observed-size fixtures use about 41.6M fuel; a structured combined-source near-1MiB case uses about 95.0M, leaving only about 5% headroom. These measurements do not guarantee every legal 1MiB JSON body will fit: exhaustion remains a bounded whole-call failure. This package requires that new host budget; the previous 5,000,000-fuel host is not sufficient for the observed source sizes. Traffic plugin fuel remains unchanged in the host. Scenarios cover mixed-offset latest-observation ordering,
+Wasmtime with 100,000,000 fuel, 32 MiB memory and a 30,000 ms epoch/HTTP deadline
+per endpoint. Collect and normalize share one store without resets. CI replays
+the same public Radar and AixHan responses alongside DeepSWE at 80, 96 and
+128 configurations. Only extra configurations are synthetic; original rows,
+timestamps and ranks by each selected metric are checked. Each endpoint must
+retain at least 10% fuel in every growth case. A separate 1 MiB small-object
+array must return `invalid_payload` without affecting either companion feed.
+The decoder stops on the presence of entry 129, including for mixed arrays;
+it never retries the board as a generic JSON tree. The HTTP envelope is still
+decoded in full. Other legal-size payloads can exhaust an endpoint's budget.
+Scenarios cover mixed-offset latest-observation ordering,
 robots denial with zero data calls, malformed base64, missing Date, HTML, HTTP
 status and redacted transport failures. CI compares normalized rows with the Node
 reference, and checks WIT equality against the pinned host. The exact manifest, fallback
@@ -111,13 +143,12 @@ FrontierPhysics task repository's code license does not establish a license for
 the website; the plugin links to the source and does not package its HTML.
 
 
-The installed UI reads two independent service-data endpoints. The legacy
-`health-intelligence` endpoint retains Radar, DeepSWE and AixHan. The
-`frontierphysics` endpoint uses the same component and schema with an
-independent 12-second deadline, refresh lease, cache entry and failure backoff.
-The worker visits the primary endpoint first. The UI displays each result as
-soon as it arrives; a FrontierPhysics transport failure cannot replace the
-primary snapshot. The public Pages snapshot continues to aggregate sources.
+The installed UI reads three independent service-data endpoints.
+`health-intelligence` serves Radar and AixHan. `deepswe` and `frontierphysics`
+each serve one leaderboard with their own refresh lease, deadline, cache entry
+and failure backoff. The UI displays each result as soon as it arrives.
+The old combined three-source collector is retained for parity checks but is
+not selected by the manifest. The public Pages snapshot still aggregates all sources.
 
 
 Codex Radar uses its public four-task results feed. The adapter accepts a completed
