@@ -51,7 +51,7 @@ assert.equal(manifest.wasm, null);
 assert.deepEqual(manifest.capabilities, []);
 assert.equal(manifest.version, build.version);
 assert.equal(build.module_sha256, hash(read('plugin-package/ui/playground.mjs')));
-assert.deepEqual(manifest.contributions.operator_ui.map(item => item.component_id), ['workspace', 'open-model']);
+assert.deepEqual(manifest.contributions.operator_ui.map(item => item.component_id), ['workspace', 'open-model', 'generate-image']);
 assert(manifest.contributions.operator_ui.every(item => item.renderer === 'component_v1' && item.module_entry === 'ui/playground.mjs'));
 const installed = json('plugin-installation.json');
 for (const [key, expected] of Object.entries({ id: manifest.id, version: manifest.version, source, digest })) assert.equal(installed[key], expected);

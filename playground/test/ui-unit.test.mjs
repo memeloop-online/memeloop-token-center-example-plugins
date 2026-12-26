@@ -1,14 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import * as ReactJSXRuntime from 'react/jsx-runtime';
 import {fetchPages,normalizeKeys,activateOperatorUi} from '../ui/playground.mjs';
 
-test('activates with injected host bindings and registers both components',()=>{
+test('registers the image action on the existing jobs page in the workspace sidebar group',()=>{
  const pkg=activateOperatorUi({React,ReactDOM,ReactJSXRuntime,Fluent:{},defineOperatorUiPackage:x=>x});
- assert.equal(typeof pkg.components.workspace,'function');
- assert.equal(typeof pkg.components['open-model'],'function');
+ const manifest=JSON.parse(readFileSync(new URL('../plugin.json',import.meta.url),'utf8'));
+ const lock=JSON.parse(readFileSync(new URL('../package-lock.json',import.meta.url),'utf8'));
+ assert.equal(lock.version,manifest.version);
+ assert.equal(lock.packages[''].version,manifest.version);
+ assert.ok(pkg.compatiblePluginVersions.includes(manifest.version));
+ const entries=manifest.contributions.operator_ui;
+ for(const entry of entries)assert.equal(typeof pkg.components[entry.component_id],'function');
+ const workspace=entries.find(entry=>entry.slot==='operator.sidebar.tab');
+ const action=entries.find(entry=>entry.component_id==='generate-image');
+ assert.equal(action.slot,'operator.page.before');
+ assert.equal(action.target_route,'generations');
+ assert.equal(action.component_props.navigationCategory,workspace.category.id);
+ assert.equal(action.route,undefined);
 });
 test('route/key cursor follows created_at and stable key_id, deduplicates',async()=>{
  const page=Array.from({length:100},(_,i)=>({key_id:'k'+i,created_at:100-i}));

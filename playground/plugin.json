@@ -1,6 +1,6 @@
 {
   "id": "mtc-text-playground",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "wit_version": "0.2.0",
   "wasm": null,
   "capabilities": [],
@@ -29,6 +29,17 @@
         "renderer": "component_v1",
         "module_entry": "ui/playground.mjs",
         "component_id": "open-model"
+      },
+      {
+        "id": "generate-image",
+        "slot": "operator.page.before",
+        "target_route": "generations",
+        "label": "生成图片",
+        "icon": "activity",
+        "renderer": "component_v1",
+        "module_entry": "ui/playground.mjs",
+        "component_id": "generate-image",
+        "component_props": { "navigationCategory": "playground" }
       }
     ]
   }

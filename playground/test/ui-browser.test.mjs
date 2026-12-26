@@ -47,6 +47,7 @@ const api={navigate:(...args)=>window.navigations.push(args),discoverApi:async()
  if(req.path.includes('model-routes')){
   routeLoads++;if(mode==='403')throw Object.assign(new Error('Forbidden'),{status:403});
   if(mode==='retry'&&routeLoads===1)throw new Error('Route service temporarily unavailable');
+  if(mode==='late-models')return new Promise(resolve=>{window.releaseModels=()=>resolve([route,anthropicRoute]);});
   if(mode==='progressive'){
    if(req.path.includes('before_id='))return new Promise(resolve=>{window.releaseRoutes=()=>resolve([{...anthropicRoute,created_at:0}]);});
    return Array.from({length:100},(_,i)=>({...route,id:i?'filler-'+i:route.id,public_model:i?'model-'+i:route.public_model,created_at:100-i}));
@@ -99,7 +100,13 @@ api.requestApiStream=async req=>{
  })};
 };
 const view=createRoot(document.getElementById('root'));window.unmount=()=>view.unmount();
-const render=(tenantExternalId='tenant-a')=>view.render(React.createElement(Fluent.FluentProvider,{theme:Fluent.webLightTheme},React.createElement(pkg.components.workspace,{api,tenantExternalId,locale:'en',context:{}}),React.createElement(pkg.components['open-model'],{api,context:{modelRoute:mode==='anthropic'?anthropicRoute:route},locale:'en'})));window.changeTenant=()=>render('tenant-b');render();
+const render=(tenantExternalId='tenant-a',context={})=>view.render(React.createElement(Fluent.FluentProvider,{theme:Fluent.webLightTheme},React.createElement(pkg.components.workspace,{api,tenantExternalId,locale:'en',context}),React.createElement(pkg.components['open-model'],{api,context:{modelRoute:mode==='anthropic'?anthropicRoute:route},locale:'en'})));
+window.changeTenant=()=>render('tenant-b');
+window.openImageMode=()=>render('tenant-a',{imageGeneration:true});
+if(mode==='jobs'){
+ api.navigate=(...args)=>{window.navigations.push(args);if(args[0]==='plugin--mtc-text-playground--text-model')render('tenant-a',args[1]);};
+ view.render(React.createElement(Fluent.FluentProvider,{theme:Fluent.webLightTheme},React.createElement(pkg.components['generate-image'],{api,locale:'en'})));
+}else render();
 `;
 
 test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{timeout:120000},async()=>{
@@ -119,6 +126,24 @@ test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{ti
   const chooseModel=async(label='text-model · openai')=>{await page.getByRole('combobox',{name:'Model',exact:true}).click();await page.getByRole('option',{name:label,exact:true}).click();};
   const choose=async()=>{await chooseModel();await page.locator('#mtp-key').selectOption('key-1');};
   const send=async()=>{await page.getByRole('textbox',{name:'Type a message',exact:true}).fill('Inspect workspace');await page.getByRole('button',{name:'Send',exact:true}).click();};
+  await page.goto(url+'?mode=late-models');
+  const picker=page.getByRole('combobox',{name:'Model',exact:true});
+  await picker.click();
+  await page.waitForFunction(()=>typeof window.releaseModels==='function'&&document.querySelector('#mtp-key')?.value==='key-1');
+  await page.evaluate(()=>window.releaseModels());
+  // Native billing key options also match a page-wide role=option lookup.
+  const models=page.getByRole('listbox');
+  await models.getByRole('option',{name:'text-model · openai',exact:true}).waitFor();
+  assert.equal(await picker.getAttribute('aria-expanded'),'true');
+  assert.equal(await models.getByRole('option').count(),2);
+  await models.getByRole('option',{name:'anthropic-model · anthropic',exact:true}).click();
+  assert.equal(await picker.inputValue(),'anthropic-model');
+  await page.evaluate(()=>window.openImageMode());
+  await page.getByRole('checkbox',{name:'Generate images',exact:true,checked:true}).waitFor();
+  await picker.click();
+  await models.getByRole('option',{name:'text-model · openai',exact:true}).click();
+  assert.equal(await picker.inputValue(),'text-model');
+  assert.equal(await page.evaluate(()=>window.requests.filter(r=>r.path.includes('model-routes')).length),1);
   await page.goto(url+'?mode=routing-denied');
   await page.getByText('This billing key cannot use the selected route.',{exact:false}).waitFor();
   assert.equal(await page.evaluate(()=>window.requests.some(r=>r.path.includes('/inference/'))),false);
@@ -244,8 +269,16 @@ test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{ti
   assert.notEqual(await page.evaluate(()=>window.requests.filter(r=>r.body?.request).at(-1).body.conversation.id),changedKey.id);
   assert.ok(await page.evaluate(()=>window.requests.some(r=>r.path.includes('tenant_external_id=tenant-b'))));
 
-  await page.goto(url);await choose();await page.getByRole('checkbox',{name:'Allow assistant product tools',exact:true}).uncheck();
-  await page.getByRole('checkbox',{name:'Generate images',exact:true}).check();await send();
+  await page.goto(url+'?mode=jobs');
+  await page.getByRole('button',{name:'Request records',exact:true}).click();
+  assert.deepEqual(await page.evaluate(()=>window.navigations),[['requests']]);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole('button',{name:'Generate images',exact:true}).click();
+  await choose();
+  assert.equal(await page.getByRole('checkbox',{name:'Generate images',exact:true}).isChecked(),true);
+  assert.equal(await page.getByRole('checkbox',{name:'Allow assistant product tools',exact:true}).isChecked(),false);
+  assert.equal(await page.evaluate(()=>window.requests.some(req=>req.path.includes('/inference/'))),false);
+  await send();
   const image=page.getByRole('img',{name:/^Generated image(?::|$)/});await image.waitFor();
   assert.equal(await image.getAttribute('data-testid'),'message-image-attachment');assert.match(await image.getAttribute('src'),/^blob:/);
   await image.evaluate(el=>el.decode());assert.equal(await image.evaluate(el=>el.complete&&el.naturalWidth>0),true);
