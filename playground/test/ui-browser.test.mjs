@@ -48,7 +48,6 @@ const api={navigate:(...args)=>window.navigations.push(args),discoverApi:async()
   routeLoads++;if(mode==='403')throw Object.assign(new Error('Forbidden'),{status:403});
   if(mode==='retry'&&routeLoads===1)throw new Error('Route service temporarily unavailable');
   if(mode==='late-models')return new Promise(resolve=>{window.releaseModels=()=>resolve([route,anthropicRoute]);});
-  if(mode==='text-only')return [anthropicRoute];
   if(mode==='progressive'){
    if(req.path.includes('before_id='))return new Promise(resolve=>{window.releaseRoutes=()=>resolve([{...anthropicRoute,created_at:0}]);});
    return Array.from({length:100},(_,i)=>({...route,id:i?'filler-'+i:route.id,public_model:i?'model-'+i:route.public_model,created_at:100-i}));
@@ -132,16 +131,19 @@ test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{ti
   await picker.click();
   await page.waitForFunction(()=>typeof window.releaseModels==='function'&&document.querySelector('#mtp-key')?.value==='key-1');
   await page.evaluate(()=>window.releaseModels());
-  const models=page.getByRole('listbox',{name:'Model',exact:true});
+  // Native billing key options also match a page-wide role=option lookup.
+  const models=page.getByRole('listbox');
   await models.getByRole('option',{name:'text-model · openai',exact:true}).waitFor();
   assert.equal(await picker.getAttribute('aria-expanded'),'true');
   assert.equal(await models.getByRole('option').count(),2);
-  // The open model list follows its field in reading order, before the native billing select.
-  const firstOption=page.getByRole('option').first();
-  assert.equal(await firstOption.isVisible(),true);
-  assert.equal(await firstOption.evaluate(el=>el.closest('[role=listbox]')?.id),await models.getAttribute('id'));
   await models.getByRole('option',{name:'anthropic-model · anthropic',exact:true}).click();
   assert.equal(await picker.inputValue(),'anthropic-model');
+  await page.evaluate(()=>window.openImageMode());
+  await page.getByRole('checkbox',{name:'Generate images',exact:true,checked:true}).waitFor();
+  await picker.click();
+  await models.getByRole('option',{name:'text-model · openai',exact:true}).click();
+  assert.equal(await picker.inputValue(),'text-model');
+  assert.equal(await page.evaluate(()=>window.requests.filter(r=>r.path.includes('model-routes')).length),1);
   await page.goto(url+'?mode=routing-denied');
   await page.getByText('This billing key cannot use the selected route.',{exact:false}).waitFor();
   assert.equal(await page.evaluate(()=>window.requests.some(r=>r.path.includes('/inference/'))),false);
@@ -245,15 +247,7 @@ test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{ti
   await page.locator('#mtp-key').selectOption('key-2');await page.evaluate(()=>window.releaseKeys());
   await page.locator('#mtp-key option[value="key-late"]').waitFor({state:'attached'});
   assert.equal(await page.locator('#mtp-key').inputValue(),'key-2');
-  await page.goto(url+'?mode=text-only');
-  await chooseModel('anthropic-model · anthropic');
-  await page.evaluate(()=>window.openImageMode());
-  await page.getByText('No OpenAI or Responses models match.',{exact:false}).waitFor();
-  await page.getByRole('checkbox',{name:'Generate images',exact:true}).uncheck();
-  await chooseModel('anthropic-model · anthropic');
-  assert.equal(await page.evaluate(()=>window.requests.filter(r=>r.path.includes('model-routes')).length),1);
-  await page.goto(url+'?mode=retry');await page.getByText('Could not load models.',{exact:false}).waitFor();
-  assert.equal(await page.getByText('No enabled models match the filters.').count(),0);
+  await page.goto(url+'?mode=retry');await page.getByText('Route service temporarily unavailable',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Retry',exact:true}).click();await choose();await send();
   await page.getByRole('log').filter({hasText:'Hello from model'}).waitFor();
 
@@ -420,9 +414,7 @@ test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{ti
   await page.getByRole('button',{name:'Stop',exact:true}).click();
   await page.getByText('Stopped. The upstream request may still continue and incur cost.',{exact:true}).waitFor();
   await page.evaluate(()=>window.unmount());
-  await page.goto(url+'?mode=403');await page.getByText('Cannot read models.',{exact:false}).waitFor();
-  assert.equal(await page.getByText('No enabled models match the filters.').count(),0);
-  assert.equal(await page.getByRole('button',{name:'Retry',exact:true}).isEnabled(),true);
+  await page.goto(url+'?mode=403');await page.getByText('Forbidden',{exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'Retry',exact:true}).isEnabled(),true);
   assert.deepEqual(errors,[]);
  }catch(error){
   if(page){

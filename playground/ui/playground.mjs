@@ -23,9 +23,6 @@ modelPlaceholder:'选择已启用模型',
 loading:'正在加载…',
 retry:'重试',
 empty:'没有符合条件的已启用模型。',
-emptyImages:'没有匹配的 OpenAI 或 Responses 模型。取消勾选“生成图片”可查看其他模型。',
-modelLoadFailed:'无法加载模型列表，请重试。',
-modelAccessDenied:'无法读取模型列表，请联系管理员确认模型路由读取权限。',
 checking:'正在核对计费密钥的模型授权…',
 unknown:'暂时无法核实模型授权，请重试。',
 pickTenant:'请先选择租户，再核对模型授权。',
@@ -91,9 +88,6 @@ modelPlaceholder:'Select an enabled model',
 loading:'Loading…',
 retry:'Retry',
 empty:'No enabled models match the filters.',
-emptyImages:'No OpenAI or Responses models match. Clear “Generate images” to see other models.',
-modelLoadFailed:'Could not load models. Please retry.',
-modelAccessDenied:'Cannot read models. Ask an administrator to check your model route permissions.',
 checking:'Checking model access for this billing key…',
 unknown:'Could not verify model access. Please retry.',
 pickTenant:'Choose a tenant to check model access.',
@@ -207,12 +201,12 @@ const h=React.createElement;
 const t=copyFor(locale);
 const [routes,setRoutes]=React.useState([]);
 const [keys,setKeys]=React.useState([]);
-const [loadError,setLoadError]=React.useState(null);
+const [loadState,setLoadState]=React.useState({status:'loading',error:null,forbidden:false});
 const [search,setSearch]=React.useState('');
 const [modelOpen,setModelOpen]=React.useState(false);
 const [groups,setGroups]=React.useState([]);
 const [settings,setSettings]=React.useState(null);
-const [resources,setResources]=React.useState({routes:'loading',keys:'loading'});
+const [resourceLoading,setResourceLoading]=React.useState({routes:true,keys:true});
 const imageEntry=context?.imageGeneration===true;
 const [enableImageGeneration,setEnableImageGeneration]=React.useState(imageEntry);
 const [modelId,setModelId]=React.useState(null);
@@ -273,24 +267,26 @@ React.useEffect(()=>{
 if(!supported)return;
 const ctrl=new AbortController();
 let alive=true;
-setLoadError(null);
-setResources({routes:'loading',keys:'loading'});
+setLoadState({status:'loading',error:null,forbidden:false});
+setResourceLoading({routes:true,keys:true});
 const scoped=path=>path+(tenantKey?'?tenant_external_id='+encodeURIComponent(tenantKey):'');
 const update=(fn)=>value=>{if(alive&&mountedRef.current)fn(value);};
-const reportFailure=(error,name)=>{
-if(!alive||ctrl.signal.aborted)return;
-setLoadError(previous=>name==='routes'||!previous?{name,error}:previous);
+const reportFailure=error=>{
+if(alive&&mountedRef.current&&error?.name!=='AbortError')setLoadState({status:'error',error,forbidden:(error?.status||error?.statusCode)===403});
+throw error;
 };
-const loadResource=async(name,path,idField,setter)=>{
-let status='ready';
-try{await fetchPages(api,scoped(path),ctrl.signal,idField,update(setter));}
-catch(error){status='failed';reportFailure(error,name);}
-if(alive)setResources(prev=>({...prev,[name]:status}));
-};
-void loadResource('routes','/internal/v1/model-routes','id',setRoutes);
-void loadResource('keys','/internal/v1/keys','key_id',value=>setKeys(normalizeKeys(value)));
-api.requestApi({path:scoped('/internal/v1/route-groups'),signal:ctrl.signal}).then(update(value=>setGroups(Array.isArray(value)?value:value?.items||[]))).catch(reportFailure);
-api.requestApi({path:scoped('/internal/v1/filter-assistant/settings'),signal:ctrl.signal}).then(update(setSettings)).catch(reportFailure);
+const loadResource=(name,path,idField,setter)=>fetchPages(api,scoped(path),ctrl.signal,idField,update(setter)).catch(reportFailure)
+.finally(()=>{if(alive&&mountedRef.current)setResourceLoading(prev=>({...prev,[name]:false}));});
+Promise.allSettled([
+loadResource('routes','/internal/v1/model-routes','id',setRoutes),
+loadResource('keys','/internal/v1/keys','key_id',value=>setKeys(normalizeKeys(value))),
+api.requestApi({path:scoped('/internal/v1/route-groups'),signal:ctrl.signal}).then(update(value=>setGroups(Array.isArray(value)?value:value?.items||[]))).catch(reportFailure),
+api.requestApi({path:scoped('/internal/v1/filter-assistant/settings'),signal:ctrl.signal}).then(update(setSettings)).catch(reportFailure)
+]).then(results=>{
+if(!alive||!mountedRef.current)return;
+const failed=results.find(result=>result.status==='rejected'&&result.reason?.name!=='AbortError');
+setLoadState(failed?{status:'error',error:failed.reason,forbidden:(failed.reason?.status||failed.reason?.statusCode)===403}:{status:'ready',error:null,forbidden:false});
+});
 return()=>{alive=false;ctrl.abort();};
 },[supported,tenantKey,api,reloadTick]);
 
@@ -463,36 +459,33 @@ typeof api.navigate==='function'&&h('div',{style:styles.row},
 
 const modelField=h('div',{style:{...styles.field,flex:'2 1 300px'}},
 h('label',{htmlFor:'mtp-model'},t.model),
-h(Fluent.Combobox,{id:'mtp-model',inlinePopup:true,value:search||selectedRoute?.public_model||'',selectedOptions:selectedRoute?[selectedRoute.id]:[],placeholder:t.search,disabled:busy,open:modelOpen,
+h(Fluent.Combobox,{id:'mtp-model',value:search||selectedRoute?.public_model||'',selectedOptions:selectedRoute?[selectedRoute.id]:[],placeholder:t.search,disabled:busy,open:modelOpen,
 onOpenChange:(_e,data)=>setModelOpen(data.open),
 onChange:e=>{modelTouchedRef.current=true;setSearch(e.target.value);setModelId(null);setModelOpen(true);},
 onOptionSelect:(_e,data)=>{if(data.optionValue){modelTouchedRef.current=true;setModelId(data.optionValue);setSearch('');setModelOpen(false);}},
-style:{width:'100%'},listbox:{'aria-label':t.model,style:{maxHeight:360}}},
+style:{width:'100%'},listbox:{style:{maxHeight:360}}},
 groupedRoutes.map(group=>h(Fluent.OptionGroup,{key:group.id,label:group.label},group.routes.map(r=>h(Fluent.Option,{key:r.id,value:r.id,text:r.public_model},r.public_model+' · '+r.protocol))))),
-resources.routes==='loading'&&h(Fluent.Spinner,{size:'tiny',label:t.loadingModels,labelPosition:'after'}),
-resources.routes==='ready'&&filtered.length===0&&h(Fluent.Text,{size:200,role:'status'},enableImageGeneration?t.emptyImages:t.empty));
+resourceLoading.routes&&h(Fluent.Spinner,{size:'tiny',label:t.loadingModels,labelPosition:'after'}),
+!resourceLoading.routes&&filtered.length===0&&h(Fluent.Text,{size:200},t.empty));
 
 const keyField=h('div',{style:styles.field},
 h('label',{htmlFor:'mtp-key'},t.key),
 h(Fluent.Select,{id:'mtp-key',value:selectedKey?.id||'',disabled:busy,onChange:e=>{keyTouchedRef.current=true;setKeyId(e.target.value||null);}},
 h('option',{value:''},t.keyPlaceholder),
 keys.map(k=>h('option',{key:k.id,value:k.id},(k.alias||k.key_id||k.id)+(k.status?' ('+k.status+')':'')))),
-resources.keys==='loading'&&h(Fluent.Spinner,{size:'tiny',label:t.loadingKeys,labelPosition:'after'}),
-resources.keys==='ready'&&keys.length===0&&h(Fluent.Text,{size:200},t.keyDisabled));
+resourceLoading.keys&&h(Fluent.Spinner,{size:'tiny',label:t.loadingKeys,labelPosition:'after'}),
+!resourceLoading.keys&&keys.length===0&&h(Fluent.Text,{size:200},t.keyDisabled));
 
 const routeInfo=selectedRoute&&h('div',{style:styles.row},
 h(Fluent.Badge,{appearance:'outline',color:'informative'},selectedRoute.protocol),
 h(Fluent.Text,{size:200},t.model+': '+selectedRoute.public_model),
 h(Fluent.Text,{size:200},t.upstream+': '+selectedRoute.upstream_model));
 
-const loadMessage=loadError?.name==='routes'
-? (loadError.error?.status??loadError.error?.statusCode)===403?t.modelAccessDenied:t.modelLoadFailed
-: loadError?.error?.message||t.error;
 const notices=h('div',{style:{display:'flex',flexDirection:'column',gap:6}},
 h(Fluent.Text,{size:200},t.keyHelp),
 accessNote&&h(Fluent.MessageBar,{intent:accessNote===t.checking?'info':'warning'},h(Fluent.MessageBarBody,null,accessNote,
 currentRouting&&h(Fluent.Button,{size:'small',onClick:()=>retryRouting()},t.retry))),
-loadError&&h(Fluent.MessageBar,{intent:'error'},h(Fluent.MessageBarBody,null,loadMessage,' ',h(Fluent.Button,{size:'small',onClick:()=>setReloadTick(n=>n+1)},t.retry))),
+loadState.status==='error'&&h(Fluent.MessageBar,{intent:'error'},h(Fluent.MessageBarBody,null,loadState.error?.message||t.error,' ',h(Fluent.Button,{size:'small',onClick:()=>setReloadTick(n=>n+1)},t.retry))),
 statusNote&&h(Fluent.MessageBar,{intent:statusNote.intent},h(Fluent.MessageBarBody,null,statusNote.text)));
 
 const chat=h(PlaygroundChat,{
