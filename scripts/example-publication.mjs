@@ -242,6 +242,13 @@ function validateManifest(item, manifest) {
     assert.deepEqual(read.drivers, ['cursor']);
     assert.deepEqual(read.operations, ['model_catalog', 'period_usage']);
     assert.equal(read.connect.protocol, 'cursor_agent');
+    assert.deepEqual(read.connect.polling, {
+      login_parameters: {mode: 'login', redirectTarget: 'cli'},
+      challenge_parameter: 'challenge', session_parameter: 'uuid', verifier_parameter: 'verifier',
+      pending_status: 404, access_field: 'accessToken', refresh_field: 'refreshToken',
+      refresh_exchange: 'bearer_empty_json',
+      identity_fields: ['accountId', 'account.id', 'userId', 'user.id'], opaque_ttl_seconds: 3600
+    });
   } else if (item.id === 'mtc-model-guard') {
     assert.equal(manifest.wasm, 'plugin.wasm');
     assert.deepEqual(manifest.capabilities, []);

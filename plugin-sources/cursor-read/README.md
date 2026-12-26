@@ -10,10 +10,19 @@ valid. Unknown values stay absent. No currency, token or reset entitlement is
 inferred.
 
 The manifest owns provider registration, account schemas, OAuth endpoints,
-Connect paths, client headers and protobuf field numbers. The host owns
+the PKCE query parameters, pending status, token fields, ordered identity
+selectors, refresh exchange, Connect paths, client headers and protobuf field
+numbers. Only the host sees the verifier and token response. The host owns
 credential custody, identity checks, transport, field isolation and caching.
 Neither export receives raw responses, credentials or
 account identifiers. This package does not implement AgentService inference.
+
+Polling and rotation prefer `accountId`, `account.id`, `userId`, then `user.id`
+over a token subject. An imported store instead requires a JWT subject and an
+explicit expiry, ignoring other local settings. The host rejects identity
+changes and retains the previous refresh token when the response omits it.
+The persisted lifecycle, source binding, account ID and credential generation
+are not rewritten when installing this package.
 
 Package `plugin.wasm` alongside `plugin.json`. Use a host that accepts both
 operations. Activate the verified package before switching the host. The

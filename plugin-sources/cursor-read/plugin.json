@@ -59,6 +59,18 @@
       "drivers": ["cursor"],
       "operations": ["model_catalog", "period_usage"],
       "connect": {
+        "polling": {
+          "login_parameters": {"mode": "login", "redirectTarget": "cli"},
+          "challenge_parameter": "challenge",
+          "session_parameter": "uuid",
+          "verifier_parameter": "verifier",
+          "pending_status": 404,
+          "access_field": "accessToken",
+          "refresh_field": "refreshToken",
+          "refresh_exchange": "bearer_empty_json",
+          "identity_fields": ["accountId", "account.id", "userId", "user.id"],
+          "opaque_ttl_seconds": 3600
+        },
         "protocol": "cursor_agent",
         "catalog_path": "/aiserver.v1.AiService/GetUsableModels",
         "usage_path": "/aiserver.v1.DashboardService/GetCurrentPeriodUsage",

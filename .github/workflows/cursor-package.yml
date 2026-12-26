@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: memeloop-online/memeloop-token-center
-          ref: 686bfee8336b0c99ca123266d8532770afbe906d
+          ref: 88c68d9a0852e5d4655205abf512a26ce86b753f
           path: .candidate-host
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -138,6 +138,10 @@ jobs:
           grep -F 'cursor_read_external_component_and_quota_windows ... ok' "$RUNNER_TEMP/current.log"
           cargo test --locked --all-features --lib cursor_login_cannot_inject_or_replace_a_catalog_binding -- --ignored | tee "$RUNNER_TEMP/oauth.log"
           grep -F 'cursor_login_cannot_inject_or_replace_a_catalog_binding ... ok' "$RUNNER_TEMP/oauth.log"
+          cargo test --locked --all-features --lib -- oauth::polling::tests oauth::tests::cursor_ sqlite_native_cursor_source_contract | tee "$RUNNER_TEMP/polling.log"
+          grep -F 'polling_rotation_preserves_identity_proxy_and_refresh_secret_and_rejects_switches ... ok' "$RUNNER_TEMP/polling.log"
+          grep -F 'cursor_poll_result_is_durable_single_use_and_replayable ... ok' "$RUNNER_TEMP/polling.log"
+          grep -F 'sqlite_native_cursor_source_contract ... ok' "$RUNNER_TEMP/polling.log"
           cargo test --locked --all-features --lib upstream_quota::period_usage::tests
           cargo test --locked --all-features --lib connect_read::
           cargo test --locked --all-features --lib native_cursor_never_uses_openai_http_fallback
