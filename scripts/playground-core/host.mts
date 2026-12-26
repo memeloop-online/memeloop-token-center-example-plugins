@@ -83,6 +83,15 @@ try {
     assert.equal(await dispatchCount(), count + 2);
     writeFileSync(`${evidence}/cancellation-${action}.json`, JSON.stringify({firstFrame: true, cancelledWithoutRedispatch: true, recoveryCompleted: true}));
   }
+  // Exercise the pinned host navigation bridge, not a test implementation of api.navigate.
+  await page.goto(new URL('/operator?view=generations', baseURL).toString());
+  await page.getByRole('button', { name: 'Generate images', exact: true }).click();
+  const imageToggle = page.getByRole('checkbox', { name: 'Generate images', exact: true });
+  await imageToggle.waitFor();
+  assert.equal(await imageToggle.isChecked(), true, 'generation entry passes image intent');
+  assert.equal(await page.getByRole('checkbox', { name: 'Allow assistant product tools', exact: true }).isChecked(), false);
+  await page.getByRole('combobox', { name: 'Model', exact: true }).click();
+  await page.getByRole('listbox').getByRole('option', { name: /browser-e2e-model.*openai/ }).click();
   const globalHeaders = { Authorization: `Bearer ${process.env.MTC_E2E_SERVICE_TOKEN}` };
   const createReader = async (tenant: string, scopes: string[]) => {
     const response = await page.request.post(new URL('/internal/v1/service-tokens', baseURL).toString(), { headers: globalHeaders, data: { name: `Isolated archive reader ${tenant} ${scopes.join('-')}`, tenant_external_id: tenant, scopes } });
@@ -143,7 +152,7 @@ try {
   assert.deepEqual(failures, [], 'all independent required contracts must pass');
   writeFileSync(`${evidence}/host.json`, JSON.stringify({
     coreRevision: '4800fb800f41fb11339373cc943dfcd09274af1b',
-    realCore: true, realOperator: true, actualPluginMounted: true,
+    realCore: true, realOperator: true, actualPluginMounted: true, generationEntryContext: true,
     textInference: true, imageInference: true, selectedBillingKey: true, crossTenantZeroDispatch: true, parentChildTurns: true, authorizedRawExact: true, archiveAccessIsolated: true, sessionAndUsageVerified: true, stopAndUnmountRecovery: true,
   }, null, 2));
 } finally {

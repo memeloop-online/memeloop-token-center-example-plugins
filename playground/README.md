@@ -14,7 +14,9 @@ The adapter exposes `protocol: 'openai' | 'anthropic' | 'responses'`, `enableIma
 
 ## Review package
 
-The `verify playground package` GitHub Actions workflow creates `mtc-text-playground-1.1.5.tar.gz`, `SHA256SUMS` and `package-evidence.json`. The archive contains a complete plugin directory: manifest, one self-contained ESM asset, README and licenses. The evidence records the exact module digest and MemeLoop source revision. No CDN or relative module fetch is required.
+The `verify playground package` GitHub Actions workflow creates `mtc-text-playground-1.2.0.tar.gz`, `SHA256SUMS` and `package-evidence.json`. The archive contains a complete plugin directory: manifest, one self-contained ESM asset, README and licenses. The evidence records the exact module digest and MemeLoop source revision. No CDN or relative module fetch is required.
+
+Version 1.2.0 adds an image action to the existing operator generation jobs page. Hosts supporting sidebar placement show that page under Playground. Other compatible hosts keep it in Requests. Image generation opens the same chat with image generation selected and product tools off; it does not submit a request until you send a message.
 
 Version 1.1.5 also reads `effective_route_ids` from the selected billing key’s tenant-scoped `GET /internal/v1/keys/{key_id}/routing` response. An unavailable grant check can be retried. The host remains authoritative for every inference request; credential management stays in Client credentials.
 

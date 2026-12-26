@@ -47,6 +47,7 @@ const api={navigate:(...args)=>window.navigations.push(args),discoverApi:async()
  if(req.path.includes('model-routes')){
   routeLoads++;if(mode==='403')throw Object.assign(new Error('Forbidden'),{status:403});
   if(mode==='retry'&&routeLoads===1)throw new Error('Route service temporarily unavailable');
+  if(mode==='late-models')return new Promise(resolve=>{window.releaseModels=()=>resolve([route,anthropicRoute]);});
   if(mode==='progressive'){
    if(req.path.includes('before_id='))return new Promise(resolve=>{window.releaseRoutes=()=>resolve([{...anthropicRoute,created_at:0}]);});
    return Array.from({length:100},(_,i)=>({...route,id:i?'filler-'+i:route.id,public_model:i?'model-'+i:route.public_model,created_at:100-i}));
@@ -124,6 +125,19 @@ test('actual plugin mounts, sends, reviews, stops and navigates in Chromium',{ti
   const chooseModel=async(label='text-model · openai')=>{await page.getByRole('combobox',{name:'Model',exact:true}).click();await page.getByRole('option',{name:label,exact:true}).click();};
   const choose=async()=>{await chooseModel();await page.locator('#mtp-key').selectOption('key-1');};
   const send=async()=>{await page.getByRole('textbox',{name:'Type a message',exact:true}).fill('Inspect workspace');await page.getByRole('button',{name:'Send',exact:true}).click();};
+  await page.goto(url+'?mode=late-models');
+  const picker=page.getByRole('combobox',{name:'Model',exact:true});
+  await picker.click();
+  await page.waitForFunction(()=>typeof window.releaseModels==='function'&&document.querySelector('#mtp-key')?.value==='key-1');
+  await page.evaluate(()=>window.releaseModels());
+  const models=page.getByRole('listbox');
+  await models.getByRole('option',{name:'text-model · openai',exact:true}).waitFor();
+  const firstOption=page.getByRole('option').first();
+  console.log('Model picker after first page:',{firstTag:await firstOption.evaluate(el=>el.tagName),firstVisible:await firstOption.isVisible(),models:await models.getByRole('option').count()});
+  assert.equal(await picker.getAttribute('aria-expanded'),'true');
+  assert.equal(await models.getByRole('option').count(),2);
+  await models.getByRole('option',{name:'anthropic-model · anthropic',exact:true}).click();
+  assert.equal(await picker.inputValue(),'anthropic-model');
   await page.goto(url+'?mode=routing-denied');
   await page.getByText('This billing key cannot use the selected route.',{exact:false}).waitFor();
   assert.equal(await page.evaluate(()=>window.requests.some(r=>r.path.includes('/inference/'))),false);

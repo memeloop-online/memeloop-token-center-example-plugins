@@ -8,7 +8,12 @@ import {fetchPages,normalizeKeys,activateOperatorUi} from '../ui/playground.mjs'
 
 test('registers the image action on the existing jobs page in the workspace sidebar group',()=>{
  const pkg=activateOperatorUi({React,ReactDOM,ReactJSXRuntime,Fluent:{},defineOperatorUiPackage:x=>x});
- const entries=JSON.parse(readFileSync(new URL('../plugin.json',import.meta.url),'utf8')).contributions.operator_ui;
+ const manifest=JSON.parse(readFileSync(new URL('../plugin.json',import.meta.url),'utf8'));
+ const lock=JSON.parse(readFileSync(new URL('../package-lock.json',import.meta.url),'utf8'));
+ assert.equal(lock.version,manifest.version);
+ assert.equal(lock.packages[''].version,manifest.version);
+ assert.ok(pkg.compatiblePluginVersions.includes(manifest.version));
+ const entries=manifest.contributions.operator_ui;
  for(const entry of entries)assert.equal(typeof pkg.components[entry.component_id],'function');
  const workspace=entries.find(entry=>entry.slot==='operator.sidebar.tab');
  const action=entries.find(entry=>entry.component_id==='generate-image');
