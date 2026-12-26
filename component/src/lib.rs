@@ -34,6 +34,11 @@ fn date(value: &Value) -> Option<String> {
 fn text(value: &Value) -> String {
     clean_text(value.as_str())
 }
+fn canonical_text(s: &str) -> bool {
+    if s.is_empty() || s.trim().len() != s.len() { return false; }
+    if s.is_ascii() { return s.len() <= 160 && !s.bytes().any(|b| b.is_ascii_control()); }
+    s.chars().count() <= 160 && !s.chars().any(char::is_control)
+}
 fn clean_text(value: Option<&str>) -> String {
     let raw = value.unwrap_or("");
     if raw.len() <= 160 && raw.is_ascii() && !raw.bytes().any(|b| b.is_ascii_control()) {
@@ -160,7 +165,7 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
     }
     if !input.is_empty() && result.is_empty() { return Err("invalid_payload".into()); }
     if source.normalizer == "aixhan_v1" {
-        fn rank(v: &Value) -> usize { match v["status"].as_str() { Some("error")=>0,Some("degraded")=>1,Some("unknown")=>2,_=>3 } }
+        use aixhan::rank;
         result.sort_by(|a,b| rank(a).cmp(&rank(b)).then_with(|| a["key"].as_str().cmp(&b["key"].as_str())));
     }
     let updated = if source.normalizer == "aixhan_v1" { result.iter().filter_map(|v| v["checkedAt"].as_str()).max().map(str::to_owned) } else { updated };
@@ -270,7 +275,7 @@ thread_local! {
 const SOURCE_ERRORS: &[&str] = &["network", "network_destination", "network_request",
     "network_response_read", "network_deadline", "invalid_http_envelope", "http_status", "body_limit",
     "content_type", "robots_unavailable", "robots_denied", "missing_source_date", "invalid_json", "invalid_payload"];
-// Validate bounded benchmark records directly and rebuild only probe rows.
+// Both the exact handoff and cold normalization validate all compact rows.
 fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
     if source.normalizer == "frontierphysics_v1" {
         return frontier::valid(&mut value.rows, value.source_updated_at.as_deref());
@@ -279,21 +284,7 @@ fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
         return radar::valid(&value.rows, value.source_updated_at.as_deref());
     }
     if source.normalizer == "deepswe_v1" { return deepswe::valid(&value.rows); }
-    if value.rows.len() > 24 { return false; }
-    let input: Vec<Value> = value.rows.iter().map(|r| {
-        let history: Vec<Value> = (0..6).filter_map(|index| {
-            r.get(format!("sample{index}At")).map(|at| json!({"checkedAt":at,
-                "status":r[format!("sample{index}Status")], "latencyMs":r[format!("sample{index}LatencyMs")]}))
-        }).collect();
-        json!({"items":history,"latest":{"id":r["key"],"name":r["name"],"model":r["model"],"type":r["providerType"],
-        "status":r["status"],"latencyMs":r["latencyMs"],"pingLatencyMs":r["pingLatencyMs"],
-        "checkedAt":r["checkedAt"],"message":r["message"]}})
-    }).collect();
-    let mut body = json!({});
-    body["providerTimelines"] = Value::Array(input);
-    // sourceUpdatedAt covers all original observations, including rows removed
-    // by the 24-row ranking cap; its canonical date is validated separately.
-    rows(source, &body).is_ok_and(|(_, rows)| rows == value.rows)
+    source.normalizer == "aixhan_v1" && aixhan::valid(&value.rows)
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

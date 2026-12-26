@@ -293,7 +293,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             record["rows"] = json!(item["rows"].as_array().unwrap().len());
         }
         std::fs::write(directory.join("guest.json"), serde_json::to_vec(&json!({
-            "source":source, "deepswe":snapshot["sources"][1], "responseSha256":feeds["codexradar"]["responseSha256"],
+            "source":source, "deepswe":snapshot["sources"][1], "aixhan":snapshot["sources"][2],
+            "responseSha256":feeds["codexradar"]["responseSha256"],
             "responseBytes":feeds["codexradar"]["responseBytes"], "feeds":feeds,
             "limits":{"fuel":FUEL,"collectFuel":collect_fuel,"totalFuel":FUEL-store.get_fuel()?,
                 "compactBytes":collected.len(),"bodyBytes":BODY_LIMIT,"memoryBytes":MEMORY,"timeoutMillis":TIMEOUT.as_millis()},
@@ -477,7 +478,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let compact: Value = serde_json::from_str(&compact)?;
     for mutation in ["source_order", "extra_field", "unknown_error", "invalid_date", "altered_row",
         "radar_order","radar_identity","radar_round","radar_score","radar_duplicate",
-        "swe_order","swe_identity","swe_score","swe_shape","swe_cost"] {
+        "swe_order","swe_identity","swe_score","swe_shape","swe_cost",
+        "probe_order","probe_duplicate","probe_gap","probe_latest","probe_extra","probe_latency","probe_time"] {
         let (mut mutation_store, bindings) = execution(&engine, &component, &linker, "fixture", allow)?;
         let mut value = compact.clone();
         match mutation {
@@ -494,6 +496,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "swe_identity" => value[1]["rows"][0]["key"] = json!("other"),
             "swe_score" => value[1]["rows"][0]["passAt4"] = json!(1.1),
             "swe_cost" => value[1]["rows"][0]["averageCostUsd"] = json!(-1.0),
+            "probe_order" => value[2]["rows"].as_array_mut().unwrap().swap(0,1),
+            "probe_duplicate" => value[2]["rows"][0]["sample1At"] = value[2]["rows"][0]["sample0At"].clone(),
+            "probe_gap" => { value[2]["rows"][0].as_object_mut().unwrap().remove("sample1LatencyMs"); }
+            "probe_latest" => value[2]["rows"][0]["sample0Status"] = json!("error"),
+            "probe_extra" => value[2]["rows"][0]["sample6Status"] = json!("operational"),
+            "probe_latency" => value[2]["rows"][0]["pingLatencyMs"] = json!(-1.0),
+            "probe_time" => value[2]["rows"][0]["sample1At"] = json!("2026-02-31T01:00:00.000Z"),
             "swe_shape" => {
                 value[1]["rows"][0].as_object_mut().unwrap().remove("provider");
                 value[1]["rows"][0]["extra"] = Value::Null;

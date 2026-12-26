@@ -10,7 +10,8 @@ import { rankedRows } from '../ui/health-intelligence.mjs';
 const root = process.argv[2];
 const read = async (dir, name) => JSON.parse(await readFile(join(dir, name), 'utf8'));
 const live = await read(root, 'guest.json');
-const board = await read(root, 'deepswe.body');
+const published = await readFile(join(root, 'deepswe.body'), 'utf8');
+const board = JSON.parse(published);
 const count = board.rows.length;
 assert(count > 0 && count === live.deepswe.rows.length);
 assert.equal(DEEPSWE_ROWS, 128);
@@ -31,11 +32,19 @@ async function replay(target) {
     rows.push({ ...original, config: original.config + suffix, model: original.model + suffix });
   }
   const input = { ...board, rows };
-  const bytes = Buffer.from(JSON.stringify(input));
+  // Keep original formatting/number literals. The current artifact ends in
+  // the rows array; verify the insertion instead of guessing after a change.
+  const end = published.lastIndexOf(']');
+  const additions = rows.slice(count).map(row =>
+    ',\n    ' + JSON.stringify(row, null, 2).replaceAll('\n', '\n    ')).join('');
+  const bytes = Buffer.from(published.slice(0, end) + additions + published.slice(end));
+  assert.deepEqual(JSON.parse(bytes), input);
   await writeFile(join(dir, 'deepswe.body'), bytes, { mode: 0o600 });
   execFileSync('target/release/health-host-harness', [dir], { stdio: 'inherit' });
   const result = await read(dir, 'guest.json');
   for (const id of ['codexradar', 'aixhan']) assert.deepEqual(result.feeds[id], live.feeds[id]);
+  assert.deepEqual(result.source, live.source);
+  assert.deepEqual(result.aixhan, live.aixhan);
   assert.equal(result.feeds.deepswe.responseSha256, createHash('sha256').update(bytes).digest('hex'));
   const swe = result.deepswe;
   for (const field of ['status', 'sourceUpdatedAt', 'fetchedAt', 'error']) {

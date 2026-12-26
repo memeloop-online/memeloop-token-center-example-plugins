@@ -21,14 +21,18 @@ pub fn valid(rows: &[Value]) -> bool {
         if fields.len() != 13 { return false; }
         for name in ["model", "effort", "harness", "config", "provider", "costBasis"] {
             match fields.get(name) {
-                Some(Value::String(s)) if !s.is_empty() && super::text(&row[name]) == *s => {}
+                Some(Value::String(s)) if super::canonical_text(s) => {}
                 Some(Value::Null) if name != "model" && name != "effort" => {}
                 _ => return false,
             }
         }
         let (Some(id), Some(rate)) = (row["key"].as_str(), row["passRate"].as_f64()) else { return false; };
         let string = |name: &str| row[name].as_str().unwrap_or("");
-        if id != key(string("model"), string("effort"), string("config"), string("harness"))
+        let matches_key = match row["config"].as_str() {
+            Some(config) => id == config,
+            None => id == key(string("model"), string("effort"), "", string("harness")),
+        };
+        if !matches_key
             || !row["passRate"].is_f64() || !(0.0..=1.0).contains(&rate)
             || previous.is_some_and(|(last, k)| last < rate || (last == rate && k > id))
         { return false; }
