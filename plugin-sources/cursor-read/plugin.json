@@ -71,8 +71,7 @@
         "fields": {
           "models": 1, "model_id": 1,
           "plan": 1, "plan_name": 1, "plan_end": 4,
-          "period_end": 2, "usage": 3, "included_spend": 2, "included_limit": 5,
-          "total_percent": 14, "auto_percent": 12, "api_percent": 13
+          "period_end": 2, "usage": 3, "amounts": [2, 5], "percentages": [12, 13, 14]
         }
       }
     }

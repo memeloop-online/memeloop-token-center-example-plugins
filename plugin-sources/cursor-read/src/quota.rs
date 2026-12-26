@@ -1,30 +1,56 @@
 use super::CursorRead;
-use super::exports::memeloop::upstream_read::period_usage::{Evidence, Guest, Usage};
+use super::exports::memeloop::upstream_read::period_usage::{
+    Evidence, Guest, Source, Usage, Window,
+};
 
 fn instant(value: u64) -> Option<i64> {
     i64::try_from(value).ok().filter(|value| *value > 0)
 }
 
-fn percent(value: f64) -> bool {
-    value.is_finite() && value >= 0.0
-}
-
 impl Guest for CursorRead {
     fn decode_period(fields: Evidence) -> Usage {
-        // PlanUsage uses signed int32 amounts with no verified currency or token unit.
-        let included = fields.total_percent.filter(|v| percent(*v)).or_else(|| {
-            let used = i32::try_from(fields.included_spend?).ok()?;
-            let limit = i32::try_from(fields.included_limit?).ok()?;
-            (limit > 0).then(|| f64::from(used) / f64::from(limit) * 100.0)
-        });
+        let reported = |field| {
+            fields
+                .percentages
+                .iter()
+                .any(|&(key, value)| key == field && value.is_finite() && value >= 0.0)
+        };
+        let amount = |field| {
+            fields
+                .amounts
+                .iter()
+                .find(|(key, _)| *key == field)
+                .and_then(|&(_, value)| i32::try_from(value).ok())
+        };
+        // PlanUsage field 2 is included spend; total spend (1) is not a
+        // substitute. Only a ratio is justified, not a currency or unit.
+        let basis = if reported(14) {
+            Source::Reported(14)
+        } else if amount(2).is_some() && amount(5).is_some_and(|limit| limit > 0) {
+            Source::Ratio((2, 5))
+        } else {
+            Source::Unknown
+        };
+        let mut windows = vec![Window {
+            id: "included".into(),
+            label: "Included plan".into(),
+            basis,
+        }];
+        for (id, label, number) in [("auto", "Auto usage", 12), ("api", "API usage", 13)] {
+            if reported(number) {
+                windows.push(Window {
+                    id: id.into(),
+                    label: label.into(),
+                    basis: Source::Reported(number),
+                });
+            }
+        }
         Usage {
             reset_at: fields
                 .period_end
                 .and_then(instant)
                 .or_else(|| fields.plan_end.and_then(instant)),
-            included,
-            auto: fields.auto_percent.filter(|v| percent(*v)),
-            api: fields.api_percent.filter(|v| percent(*v)),
+            windows,
         }
     }
 }
@@ -37,53 +63,48 @@ mod tests {
         Evidence {
             period_end: Some(123),
             plan_end: Some(456),
-            included_spend: Some(50),
-            included_limit: Some(200),
-            total_percent: Some(120.0),
-            auto_percent: Some(0.0),
-            api_percent: None,
+            amounts: vec![(1, 999), (2, 50), (5, 200)],
+            percentages: vec![(14, 120.0), (12, 0.0)],
         }
     }
 
     #[test]
-    fn explicit_usage_and_period_win_without_clamping_or_inventing_windows() {
+    fn explicit_and_zero_percentages_are_preserved() {
         let usage = CursorRead::decode_period(evidence());
         assert_eq!(usage.reset_at, Some(123));
-        assert_eq!(usage.included, Some(120.0));
-        assert_eq!(usage.auto, Some(0.0));
-        assert_eq!(usage.api, None);
+        assert_eq!(usage.windows.len(), 2);
+        assert_eq!(usage.windows[0].id, "included");
+        assert!(matches!(usage.windows[0].basis, Source::Reported(14)));
+        assert_eq!(usage.windows[1].id, "auto");
+        assert!(matches!(usage.windows[1].basis, Source::Reported(12)));
     }
 
     #[test]
     fn invalid_or_absent_fields_only_use_supported_fallbacks() {
-        for total_percent in [None, Some(f64::NAN), Some(f64::INFINITY), Some(-1.0)] {
+        for invalid in [f64::NAN, f64::INFINITY, -1.0] {
             let usage = CursorRead::decode_period(Evidence {
-                total_percent,
+                percentages: vec![(14, invalid), (12, invalid), (13, invalid)],
                 period_end: Some(u64::MAX),
-                auto_percent: Some(-1.0),
-                api_percent: Some(f64::INFINITY),
                 ..evidence()
             });
-            assert_eq!(usage.included, Some(25.0));
+            assert_eq!(usage.windows.len(), 1);
+            assert!(matches!(usage.windows[0].basis, Source::Ratio((2, 5))));
             assert_eq!(usage.reset_at, Some(456));
-            assert_eq!((usage.auto, usage.api), (None, None));
         }
-        for (used, limit, expected) in [
-            (None, Some(1), None),
-            (Some(0), Some(1), Some(0.0)),
-            (Some(1), Some(0), None),
-            (Some(u64::MAX), Some(1), None),
-            (Some(1), Some(u64::MAX), None),
+        for amounts in [
+            vec![],
+            vec![(1, 5), (5, 20)],
+            vec![(2, 0), (5, 0)],
+            vec![(2, u64::MAX), (5, 1)],
+            vec![(2, 1), (5, u64::MAX)],
         ] {
             let usage = CursorRead::decode_period(Evidence {
                 period_end: Some(0),
                 plan_end: None,
-                total_percent: None,
-                included_spend: used,
-                included_limit: limit,
-                ..evidence()
+                percentages: vec![],
+                amounts,
             });
-            assert_eq!(usage.included, expected);
+            assert!(matches!(usage.windows[0].basis, Source::Unknown));
             assert_eq!(usage.reset_at, None);
         }
     }
