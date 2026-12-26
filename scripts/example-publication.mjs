@@ -135,7 +135,10 @@ function hostContracts(hostDirectory) {
   return {
     cursorRead: properties.upstream_read?.properties?.operations?.oneOf?.some(
       rule => rule.const?.length === 2 && rule.const[0] === 'model_catalog'
-        && rule.const[1] === 'period_usage') === true,
+        && rule.const[1] === 'period_usage') === true
+      && properties.upstream_read.properties.connect?.required?.includes('source_import') === true
+      && properties.providers?.items?.properties?.oauth_adapter?.properties?.polling
+        ?.properties?.refresh_exchange?.const === 'bearer_empty_json',
     codexProvider: Boolean(declaresRefresh('openai-codex')
       && refresh.device_login?.additionalProperties === false
       && forward?.retry_refusal?.additionalProperties === false
@@ -237,12 +240,16 @@ function validateManifest(item, manifest) {
     assert.deepEqual(Object.keys(manifest.contributions).sort(), ['providers', 'upstream_read']);
     const { providers, upstream_read: read } = manifest.contributions;
     assert.deepEqual(providers.map(provider => provider.id), ['cursor']);
-    assert.equal(providers[0].oauth_adapter.flow_kind, 'cursor_pkce');
+    assert.equal(providers[0].oauth_adapter.flow_kind, 'polling_pkce');
     assert.equal(providers[0].config_schema.properties.base_url.const, 'https://api2.cursor.sh');
     assert.deepEqual(read.drivers, ['cursor']);
     assert.deepEqual(read.operations, ['model_catalog', 'period_usage']);
     assert.equal(read.connect.protocol, 'cursor_agent');
-    assert.deepEqual(read.connect.polling, {
+    assert.deepEqual(read.connect.source_import, {
+      contract: 'source-bound-native-cursor-v1', access_field: 'accessToken', refresh_field: 'refreshToken',
+      config: {base_url: 'https://api2.cursor.sh', network_scope: 'public', reservation_token_bounds: {}}
+    });
+    assert.deepEqual(providers[0].oauth_adapter.polling, {
       login_parameters: {mode: 'login', redirectTarget: 'cli'},
       challenge_parameter: 'challenge', session_parameter: 'uuid', verifier_parameter: 'verifier',
       pending_status: 404, access_field: 'accessToken', refresh_field: 'refreshToken',

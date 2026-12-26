@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: memeloop-online/memeloop-token-center
-          ref: 88c68d9a0852e5d4655205abf512a26ce86b753f
+          ref: 515a5be066b1a3674305b846de46bb3e06dcd96f
           path: .candidate-host
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803

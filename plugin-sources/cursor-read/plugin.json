@@ -49,16 +49,7 @@
       },
       "oauth_adapter": {
         "api_version": "oauth-adapter-v1",
-        "flow_kind": "cursor_pkce",
-        "login_url": "https://cursor.com/loginDeepControl",
-        "poll_url": "https://api2.cursor.sh/auth/poll",
-        "refresh_url": "https://api2.cursor.sh/auth/exchange_user_api_key"
-      }
-    }],
-    "upstream_read": {
-      "drivers": ["cursor"],
-      "operations": ["model_catalog", "period_usage"],
-      "connect": {
+        "flow_kind": "polling_pkce",
         "polling": {
           "login_parameters": {"mode": "login", "redirectTarget": "cli"},
           "challenge_parameter": "challenge",
@@ -70,6 +61,21 @@
           "refresh_exchange": "bearer_empty_json",
           "identity_fields": ["accountId", "account.id", "userId", "user.id"],
           "opaque_ttl_seconds": 3600
+        },
+        "login_url": "https://cursor.com/loginDeepControl",
+        "poll_url": "https://api2.cursor.sh/auth/poll",
+        "refresh_url": "https://api2.cursor.sh/auth/exchange_user_api_key"
+      }
+    }],
+    "upstream_read": {
+      "drivers": ["cursor"],
+      "operations": ["model_catalog", "period_usage"],
+      "connect": {
+        "source_import": {
+          "contract": "source-bound-native-cursor-v1",
+          "access_field": "accessToken",
+          "refresh_field": "refreshToken",
+          "config": {"base_url": "https://api2.cursor.sh", "network_scope": "public", "reservation_token_bounds": {}}
         },
         "protocol": "cursor_agent",
         "catalog_path": "/aiserver.v1.AiService/GetUsableModels",

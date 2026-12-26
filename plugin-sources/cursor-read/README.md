@@ -11,8 +11,9 @@ inferred.
 
 The manifest owns provider registration, account schemas, OAuth endpoints,
 the PKCE query parameters, pending status, token fields, ordered identity
-selectors, refresh exchange, Connect paths, client headers and protobuf field
-numbers. Only the host sees the verifier and token response. The host owns
+selectors, refresh exchange, source document keys, initial account config,
+Connect paths, client headers and protobuf field numbers. Only the host sees
+the verifier and token response. The host owns
 credential custody, identity checks, transport, field isolation and caching.
 Neither export receives raw responses, credentials or
 account identifiers. This package does not implement AgentService inference.
@@ -23,6 +24,15 @@ explicit expiry, ignoring other local settings. The host rejects identity
 changes and retains the previous refresh token when the response omits it.
 The persisted lifecycle, source binding, account ID and credential generation
 are not rewritten when installing this package.
+
+Use the host's `provider-adapter` start and poll routes. For source imports
+send `provider_driver: "cursor"` and `contract: "source-bound-native-cursor-v1"`
+to `POST /internal/v1/native-oauth-imports/provider-adapter`. Keep the original
+source identity, relative path and document digest for retries. Replacement
+requires the current account ID, document digest and credential generation.
+The old vendor routes are retired. Without a compatible, granted provider,
+stored accounts remain readable but login, import, refresh and reads cannot
+contact the vendor.
 
 Package `plugin.wasm` alongside `plugin.json`. Use a host that accepts both
 operations. Activate the verified package before switching the host. The
