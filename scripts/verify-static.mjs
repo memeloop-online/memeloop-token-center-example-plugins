@@ -48,7 +48,7 @@ assert.equal(frontier.url, undefined);
 assert.deepEqual(frontier.component_adapter, { api_version: 'component-v1', collector: 'frontierphysics-v1', normalizer: 'health-snapshot-v1', config: { sources: json('component/sources.json').sources.slice(3) } });
 assert.equal(frontier.required_scope, endpoint.required_scope);
 assert.deepEqual(frontier.response_schema, reviewedSchema);
-assert.equal(frontier.timeout_millis, 12000);
+assert.equal(frontier.timeout_millis, 30000);
 assert.equal(frontier.max_body_bytes, endpoint.max_body_bytes);
 assert.equal(frontier.cache_ttl_seconds, endpoint.cache_ttl_seconds);
 assert.deepEqual(frontier.fallback.sources.map(source => source.id), ['frontierphysics']);
