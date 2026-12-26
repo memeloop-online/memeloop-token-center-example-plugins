@@ -6,6 +6,8 @@ This MTC plugin removes the optional `metadata.user_id` tracking field from outb
 
 The plugin declares no capabilities and performs no network, filesystem, logging, or storage calls. It receives only the request already supplied by the gateway. It cannot stop telemetry sent directly by a client through a different connection, or remove secrets from the user's prompts.
 
+The verified manifest designates `x-claude-code-session-id` as a conversation hint, below explicit conversation and thread IDs. Only `anthropic-claude` can receive the four listed inbound client headers (session, agent, parent agent and client extension). The gateway never passes their values to the component. Telemetry, analytics and undeclared client extensions are excluded.
+
 ## Configuration
 
 Both options default to `true`:

@@ -180,7 +180,9 @@ function hostContracts(hostDirectory) {
       && properties.client_compaction.properties?.protocol?.const === 'responses_v2'
       && properties.client_compaction.properties?.summary_instruction?.type === 'string'),
     contextOnly: properties.post_auth_input?.const === 'context_only',
-    claudeProvider: Boolean(code?.legacy_credentials?.type === 'array' && code?.revocation_url?.format === 'uri'),
+    claudeProvider: Boolean(code?.legacy_credentials?.type === 'array' && code?.revocation_url?.format === 'uri'
+      && properties.wire_shim?.properties?.client_headers?.properties?.session_id?.type === 'string'
+      && properties.wire_shim?.properties?.client_headers?.properties?.forward?.type === 'array'),
   };
 }
 
@@ -248,7 +250,13 @@ function validateManifest(item, manifest) {
     assert.deepEqual(manifest.capabilities, []);
     assert.deepEqual(manifest.contributions.providers.map(provider => provider.id), ['anthropic-claude']);
     const provider = manifest.contributions.providers[0];
-    assert.deepEqual(manifest.contributions.wire_shim, { drivers: [provider.id], protocols: ['anthropic'] });
+    assert.deepEqual(manifest.contributions.wire_shim, {
+      drivers: [provider.id], protocols: ['anthropic'],
+      client_headers: {
+        session_id: 'x-claude-code-session-id',
+        forward: ['x-claude-code-session-id', 'x-claude-code-agent-id', 'x-claude-code-parent-agent-id', 'x-claude-code-client-extension'],
+      },
+    });
     const adapter = provider.oauth_adapter;
     assert.equal(adapter.flow_kind, 'authorization_code_pkce');
     assert.equal(adapter.response_mode, 'fragment_manual');

@@ -105,6 +105,16 @@ mod tests {
             .as_array()
             .unwrap();
         assert!(drivers.contains(&provider["id"]));
+        assert_eq!(
+            manifest["contributions"]["wire_shim"]["client_headers"],
+            serde_json::json!({
+                "session_id": "x-claude-code-session-id",
+                "forward": [
+                    "x-claude-code-session-id", "x-claude-code-agent-id",
+                    "x-claude-code-parent-agent-id", "x-claude-code-client-extension"
+                ]
+            })
+        );
         assert_eq!(drivers.len(), 1);
         assert_eq!(manifest["capabilities"], serde_json::json!([]));
         assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));

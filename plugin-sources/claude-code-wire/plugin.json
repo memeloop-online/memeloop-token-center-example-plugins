@@ -180,7 +180,16 @@
       ],
       "protocols": [
         "anthropic"
-      ]
+      ],
+      "client_headers": {
+        "session_id": "x-claude-code-session-id",
+        "forward": [
+          "x-claude-code-session-id",
+          "x-claude-code-agent-id",
+          "x-claude-code-parent-agent-id",
+          "x-claude-code-client-extension"
+        ]
+      }
     },
     "configuration": {
       "schema": {
