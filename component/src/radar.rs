@@ -1,5 +1,5 @@
 use crate::date;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::{MapAccess, Visitor, value::MapAccessDeserializer}};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -41,6 +41,26 @@ fn count(value: &Value) -> Option<u64> {
         .map(|n| n as u64)
 }
 
+// Derived structs also accept positional sequences. Require named fields at
+// each object boundary, forwarding the original map without buffering it.
+struct Object<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Named<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Named<T> {
+            type Value = Object<T>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a Radar object with named fields")
+            }
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+        d.deserialize_map(Named::<T>(std::marker::PhantomData))
+    }
+}
+
 // Skip per-task results, pricing and provenance while decoding the feed.
 // Keep Value for selected scalars so fractional counts and wrong types fail
 // the same validation as the public adapter.
@@ -48,17 +68,17 @@ fn count(value: &Value) -> Option<u64> {
 struct Board {
     schema: Value, protocol: Value, publication_status: Value, all_graded: Value,
     expected: Value, graded: Value, configurations: Value, round_id: Value,
-    author_test_interval: Interval, score_snapshot_at: Value, rows: Vec<Row>,
+    author_test_interval: Object<Interval>, score_snapshot_at: Value, rows: Vec<Object<Row>>,
 }
 #[derive(Deserialize)]
 struct Interval { started_at: Value, completed_at: Value }
 #[derive(Deserialize)]
-struct Row { model: Value, effort: Value, combined: Score, pelican: Score }
+struct Row { model: Value, effort: Value, combined: Object<Score>, pelican: Object<Score> }
 #[derive(Deserialize)]
 struct Score { score: Value }
 
 pub fn rows(bytes: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
-    let body: Board = serde_json::from_slice(bytes)
+    let Object(body): Object<Board> = serde_json::from_slice(bytes)
         .map_err(|e| if e.is_data() { INVALID } else { "invalid_json" })?;
     let expected = count(&body.expected);
     if body.schema != SCHEMA || body.protocol != PROTOCOL
@@ -68,8 +88,9 @@ pub fn rows(bytes: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
         return Err(INVALID.into());
     }
     let round = token(&body.round_id).ok_or(INVALID)?;
-    let started = timestamp(&body.author_test_interval.started_at).ok_or(INVALID)?;
-    let completed = timestamp(&body.author_test_interval.completed_at).ok_or(INVALID)?;
+    let Object(interval) = body.author_test_interval;
+    let started = timestamp(&interval.started_at).ok_or(INVALID)?;
+    let completed = timestamp(&interval.completed_at).ok_or(INVALID)?;
     let snapshot = timestamp(&body.score_snapshot_at).ok_or(INVALID)?;
     let inputs = &body.rows;
     if inputs.is_empty() || inputs.len() > MAX_CONFIGURATIONS
@@ -80,7 +101,7 @@ pub fn rows(bytes: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
     }
     let mut keys = BTreeSet::new();
     let mut result = Vec::with_capacity(inputs.len());
-    for row in inputs {
+    for Object(row) in inputs {
         let model = token(&row.model).ok_or(INVALID)?;
         let effort = token(&row.effort).ok_or(INVALID)?;
         let key = format!(r#"["{model}","{effort}"]"#);
@@ -88,8 +109,8 @@ pub fn rows(bytes: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
             return Err(INVALID.into());
         }
         result.push(json!({"key":key, "model":model, "effort":effort,
-            "combinedScore":score(&row.combined.score).ok_or(INVALID)?,
-            "pelicanScore":score(&row.pelican.score).ok_or(INVALID)?,
+            "combinedScore":score(&row.combined.0.score).ok_or(INVALID)?,
+            "pelicanScore":score(&row.pelican.0.score).ok_or(INVALID)?,
             "roundId":round, "protocol":PROTOCOL, "authorStartedAt":started,
             "authorCompletedAt":completed, "scoreSnapshotAt":snapshot}));
     }

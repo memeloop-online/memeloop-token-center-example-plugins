@@ -83,7 +83,9 @@ impl memeloop::token_center::host::Host for State {
         }
         if !robots && self.mode == "body_cap" && source["source"] == "codexradar" { return Err("plugin HTTP response exceeds its configured body limit".into()); }
         if !robots && source["source"] == "codexradar" && matches!(self.mode,
-            "partial_duplicate" | "partial_protocol" | "partial_missing_score" | "partial_round" | "partial_configurations")
+            "partial_duplicate" | "partial_protocol" | "partial_missing_score" | "partial_round" | "partial_configurations"
+            | "partial_combined_array" | "partial_pelican_array" | "partial_scores_array"
+            | "partial_row_array" | "partial_interval_array" | "partial_board_array")
         {
             let mut value: Value = serde_json::from_slice(&bytes).unwrap();
             match self.mode {
@@ -93,6 +95,25 @@ impl memeloop::token_center::host::Host for State {
                 },
                 "partial_protocol" => value["protocol"] = json!("unknown"),
                 "partial_missing_score" => value["rows"][0]["pelican"] = json!({}),
+                "partial_combined_array" => value["rows"][0]["combined"] = json!([80]),
+                "partial_pelican_array" => value["rows"][0]["pelican"] = json!([70]),
+                "partial_scores_array" => {
+                    value["rows"][0]["combined"] = json!([80]);
+                    value["rows"][0]["pelican"] = json!([70]);
+                },
+                "partial_row_array" => {
+                    let r = &value["rows"][0];
+                    value["rows"][0] = json!([r["model"],r["effort"],r["combined"],r["pelican"]]);
+                },
+                "partial_interval_array" => {
+                    let t = &value["author_test_interval"];
+                    value["author_test_interval"] = json!([t["started_at"],t["completed_at"]]);
+                },
+                "partial_board_array" => value = json!([
+                    value["schema"],value["protocol"],value["publication_status"],value["all_graded"],
+                    value["expected"],value["graded"],value["configurations"],value["round_id"],
+                    value["author_test_interval"],value["score_snapshot_at"],value["rows"]
+                ]),
                 "partial_round" => value["graded"] = json!(183),
                 _ => value["configurations"] = json!(47),
             }
@@ -263,7 +284,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = &endpoints[0]["component_adapter"]["config"].to_string();
     let frontier_input = &endpoints[1]["component_adapter"]["config"].to_string();
     assert_eq!(manifest["contributions"]["service_data"][0]["timeout_millis"], TIMEOUT.as_millis() as u64);
-    for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "partial_duplicate", "partial_protocol", "partial_missing_score", "partial_round", "partial_configurations", "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "robots_denied_one", "body_cap"] {
+    for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "partial_duplicate", "partial_protocol", "partial_missing_score", "partial_round", "partial_configurations",
+        "partial_combined_array", "partial_pelican_array", "partial_scores_array",
+        "partial_row_array", "partial_interval_array", "partial_board_array",
+        "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "robots_denied_one", "body_cap"] {
         println!("bounded component scenario: {mode}");
         let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
         let guest = bindings.memeloop_token_center_service_data_v1();
@@ -292,7 +316,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     assert_eq!(source["fetchedAt"], ""); assert!(source["sourceUpdatedAt"].is_null());
                     assert!(source["rows"].as_array().unwrap().is_empty());
                     assert_eq!(source["error"], if mode == "robots_denied_one" {"robots_denied"} else if mode == "body_cap" {"body_limit"} else if mode == "partial_json" {"invalid_json"} else if mode == "partial_date" {"missing_source_date"} else if matches!(mode, "partial_0" | "partial_1" | "partial_2") {"http_status"} else {"invalid_payload"});
-                } else { assert!(!source["rows"].as_array().unwrap().is_empty()); }
+                } else {
+                    assert!(!source["rows"].as_array().unwrap().is_empty());
+                    if mode.ends_with("_array") {
+                        assert_eq!(source, &snapshots[0]["sources"][i], "{mode} changed another feed");
+                    }
+                }
             }
         }
         if mode == "public_sizes" {
