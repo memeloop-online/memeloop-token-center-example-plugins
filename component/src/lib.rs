@@ -344,7 +344,19 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
                     return Err("invalid_payload".into());
                 }
                 if generated.as_ref().is_none_or(|v| &fetched > v) { generated = Some(fetched.clone()); }
-                ("ok", fetched)
+                // Match shared/freshness.ts using the response clock: a successful
+                // fetch does not refresh an old benchmark observation.
+                let mut status = "ok";
+                if let Some(observed) = value.source_updated_at.as_deref() {
+                    let parse = |s: &str| DateTime::parse_from_rfc3339(s).map_err(|_| "invalid_source_date");
+                    let age = parse(&fetched)? - parse(observed)?;
+                    if age > chrono::Duration::seconds(source.max_observation_age_seconds as i64)
+                        || age < -chrono::Duration::minutes(5)
+                    {
+                        status = "stale";
+                    }
+                }
+                (status, fetched)
             };
             snapshots.push(PublicSource { id: &source.source, label: &source.label, page_url: &source.page_url,
                 endpoint: &source.endpoint, status, fetched_at: fetched, source_updated_at: value.source_updated_at,

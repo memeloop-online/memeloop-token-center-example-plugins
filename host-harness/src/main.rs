@@ -264,7 +264,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if mode.starts_with("partial_") || mode == "robots_denied_one" || mode == "body_cap" {
             let failed = if mode == "partial_1" {1} else if mode == "partial_2" {2} else {0};
             for (i, source) in snapshot["sources"].as_array().unwrap().iter().enumerate() {
-                assert_eq!(source["status"], if i == failed {"error"} else {"ok"});
+                assert_eq!(source["status"], if i == failed {"error"} else if i == 0 {"ok"} else {"stale"});
                 if i == failed {
                     assert_eq!(source["fetchedAt"], ""); assert!(source["sourceUpdatedAt"].is_null());
                     assert!(source["rows"].as_array().unwrap().is_empty());
@@ -273,7 +273,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if mode == "public_sizes" {
-            assert!(snapshot["sources"].as_array().unwrap().iter().all(|source| source["status"] == "ok"));
+            // December response date, fresh Radar round and September SWE/probe samples.
+            assert_eq!(snapshot["sources"][0]["status"], "ok");
+            assert_eq!(snapshot["sources"][1]["status"], "stale");
+            assert_eq!(snapshot["sources"][2]["status"], "stale");
             let health = &snapshot["sources"][2];
             assert_eq!(health["rows"].as_array().unwrap().len(), 22);
             assert!(health["rows"].as_array().unwrap().iter().all(|row| row["sample5At"].is_string()));
@@ -322,6 +325,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let snapshot: Value = serde_json::from_str(&normalized)?;
         assert_eq!(snapshot["sources"].as_array().unwrap().len(), 1);
         let physics = &snapshot["sources"][0];
+        assert_eq!(physics["status"], "stale");
         assert_eq!(physics["sourceUpdatedAt"], "2026-09-07T00:00:00.000Z");
         let rows = physics["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 33);
