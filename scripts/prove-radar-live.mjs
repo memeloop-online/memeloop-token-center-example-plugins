@@ -4,9 +4,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SnapshotService } from '../dist/server/server/fetcher.js';
 import { CODEX_RADAR_ENDPOINT, SOURCE_SPECS } from '../dist/server/server/sources.js';
+import { rankedRows } from '../ui/health-intelligence.mjs';
 
 const LIMIT = 1_048_576;
 const INITIAL_PUBLIC_SHA = '0cac8477e2b3387683600e8684d9069d3ff8396829796843e1981973aa6003b9';
+const DEEPSWE_SEPTEMBER_SHA = 'a7c15d66288fd249c020b9931c017b92d1a3b90e480b3ff34974b752bd030019';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const [step, directory] = process.argv.slice(2);
 assert(directory);
@@ -78,6 +80,50 @@ if (step === 'fetch') {
   assert.equal(guest.source.fetchedAt, new Date(headers.date).toISOString());
   assert.equal(guest.source.sourceUpdatedAt, node.source.sourceUpdatedAt);
   assert.deepEqual(guest.source.rows, node.source.rows);
+  // Check the public artifact itself: two identically truncated adapters
+  // would otherwise pass the cross-runtime count and timestamp checks.
+  const board = await readJson('deepswe.body');
+  const swe = guest.deepswe;
+  const reference = (await readJson('deepswe.json')).source;
+  assert.equal(swe.id, 'deepswe');
+  assert.equal(swe.endpoint, SOURCE_SPECS.deepswe.endpoint);
+  assert.equal(swe.fetchedAt, new Date((await readJson('deepswe.headers')).date).toISOString());
+  assert.equal(swe.sourceUpdatedAt, new Date(board.generated_at).toISOString());
+  assert.equal(swe.rows.length, board.rows.length);
+  const raw = new Map(board.rows.map(row => [row.config, row]));
+  assert.equal(raw.size, board.rows.length);
+  for (const [index, row] of swe.rows.entries()) {
+    const published = raw.get(row.key);
+    assert(published && raw.delete(row.key), 'missing or duplicate DeepSWE configuration');
+    assert.equal(row.model, published.model);
+    assert.equal(row.effort, published.reasoning_effort ?? 'unspecified');
+    assert.equal(row.samples, published.n_attempted);
+    const expected = reference.rows[index];
+    assert.deepEqual(Object.keys(row).sort(), Object.keys(expected).sort());
+    for (const [field, value] of Object.entries(expected)) {
+      if (typeof value === 'number') {
+        assert(typeof row[field] === 'number' && Math.abs(row[field] - value) <= 1e-12 * Math.max(1, Math.abs(value)), field);
+      } else assert.equal(row[field], value);
+    }
+  }
+  assert.equal(raw.size, 0);
+  const leaders = {};
+  for (const [metric, field, sign] of [['passRate', 'pass_rate', -1], ['passAt4', 'pass_at_4', -1], ['averageCostUsd', 'mean_cost_usd', 1]]) {
+    const sorted = board.rows.filter(row => Number.isFinite(row[field]))
+      .sort((a, b) => sign * (a[field] - b[field]) || a.config.localeCompare(b.config));
+    const ranked = rankedRows(swe, metric);
+    assert.deepEqual(ranked.map(row => row.key), sorted.map(row => row.config));
+    leaders[metric] = ranked[0]?.key ?? null;
+  }
+  if (guest.feeds.deepswe.responseSha256 === DEEPSWE_SEPTEMBER_SHA) {
+    assert.equal(swe.rows.length, 70);
+    assert.equal(swe.sourceUpdatedAt, '2026-09-22T06:27:15.860Z');
+    assert.equal(swe.status, 'stale');
+    assert.equal(leaders.averageCostUsd, 'mini_swe_agent_gpt_5_6_luna_low');
+  }
+  guest.feeds.deepswe = { ...guest.feeds.deepswe, configurations: board.rows.length,
+    models: new Set(board.rows.map(row => row.model)).size, leaders, guestHttpDate: swe.fetchedAt,
+    nodeGuestRowAndTimeParity: true, publishedRankingParity: true };
   const evidence = {
     commit: process.env.GITHUB_SHA,
     source: CODEX_RADAR_ENDPOINT,

@@ -26,7 +26,7 @@ impl memeloop::token_center::host::Host for State {
         assert!(body.is_empty());
         let headers: Value = serde_json::from_str(&headers).unwrap();
         assert_eq!(headers.as_object().unwrap().len(), 2);
-        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.5.1 (public-readonly)");
+        assert_eq!(headers["user-agent"], "mtc-health-intelligence/1.5.2 (public-readonly)");
         let config: Value = serde_json::from_str(include_str!("../../component/sources.json")).unwrap();
         let source = config["sources"].as_array().unwrap().iter()
             .find(|s| s["endpoint"] == url || s["robotsUrl"] == url).expect("exact approved URL");
@@ -84,6 +84,10 @@ impl memeloop::token_center::host::Host for State {
         if !robots && self.mode == "body_cap" && source["source"] == "codexradar" { return Err("plugin HTTP response exceeds its configured body limit".into()); }
         if !robots && self.mode == "partial_deepswe_array" && source["source"] == "deepswe" {
             bytes = serde_json::to_vec(&json!(["2026-12-26T00:00:00Z",[{"model":"m","pass_rate":0.5}]])).unwrap();
+        }
+        if !robots && self.mode == "partial_deepswe_limit" && source["source"] == "deepswe" {
+            bytes = serde_json::to_vec(&json!({"rows":(0..129).map(|i|
+                json!({"model":format!("model-{i}"),"pass_rate":0.5})).collect::<Vec<_>>()})).unwrap();
         }
         if !robots && self.mode == "partial_aixhan_array" && source["source"] == "aixhan" {
             let value: Value = serde_json::from_slice(&bytes).unwrap();
@@ -289,10 +293,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             record["rows"] = json!(item["rows"].as_array().unwrap().len());
         }
         std::fs::write(directory.join("guest.json"), serde_json::to_vec(&json!({
-            "source":source, "responseSha256":feeds["codexradar"]["responseSha256"],
+            "source":source, "deepswe":snapshot["sources"][1], "responseSha256":feeds["codexradar"]["responseSha256"],
             "responseBytes":feeds["codexradar"]["responseBytes"], "feeds":feeds,
             "limits":{"fuel":FUEL,"collectFuel":collect_fuel,"totalFuel":FUEL-store.get_fuel()?,
-                "bodyBytes":BODY_LIMIT,"memoryBytes":MEMORY,"timeoutMillis":TIMEOUT.as_millis()},
+                "compactBytes":collected.len(),"bodyBytes":BODY_LIMIT,"memoryBytes":MEMORY,"timeoutMillis":TIMEOUT.as_millis()},
         }))?)?;
         return Ok(());
     }
@@ -307,7 +311,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "partial_duplicate", "partial_protocol", "partial_missing_score", "partial_round", "partial_configurations",
         "partial_combined_array", "partial_pelican_array", "partial_scores_array",
         "partial_row_array", "partial_interval_array", "partial_board_array", "partial_deepswe_array", "partial_aixhan_array",
-        "partial_timeline_array", "partial_latest_array", "partial_item_array",
+        "partial_timeline_array", "partial_latest_array", "partial_item_array", "partial_deepswe_limit",
         "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "robots_denied_one", "body_cap"] {
         println!("bounded component scenario: {mode}");
         let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
@@ -315,7 +319,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let collected = guest.call_collect(&mut store, "health-three-source-v1", input)?.expect("bounded real component collect");
         let collect_fuel = FUEL - store.get_fuel()?;
         assert!(collected.len() <= BODY_LIMIT);
-        assert!(collected.len() < 65_536, "compact boundary must not contain raw source bodies");
+        assert!(collected.len() <= 128 * 1024, "compact boundary must not contain raw source bodies");
         let no_robots_get = matches!(mode, "robots_missing" | "robots_gone" | "robots_html_large");
         assert_eq!(store.data().data_calls, if mode == "robots_denied_one" {2} else {3});
         assert_eq!(store.data().robots_gets, if no_robots_get {0} else {3});
@@ -331,7 +335,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("scenario {mode}: collect {collect_fuel}, full {full_fuel}/{FUEL}");
         if mode.starts_with("partial_") || mode == "robots_denied_one" || mode == "body_cap" {
             let failed = match mode {
-                "partial_1" | "partial_deepswe_array" => 1,
+                "partial_1" | "partial_deepswe_array" | "partial_deepswe_limit" => 1,
                 "partial_2" | "partial_aixhan_array" | "partial_timeline_array" | "partial_latest_array" | "partial_item_array" => 2,
                 _ => 0,
             };
@@ -362,7 +366,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(snapshot["sources"][2]["status"], "stale");
             let health = &snapshot["sources"][2];
             assert_eq!(snapshot["sources"][0]["rows"].as_array().unwrap().len(), 53);
-            assert_eq!(snapshot["sources"][1]["rows"].as_array().unwrap().len(), 24);
+            assert_eq!(snapshot["sources"][1]["rows"].as_array().unwrap().len(), 70);
             assert_eq!(health["rows"].as_array().unwrap().len(), 24);
             assert!(health["rows"].as_array().unwrap().iter().all(|row| row["sample5At"].is_string()));
         }
@@ -472,7 +476,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let compact = guest.call_collect(&mut store, "health-three-source-v1", input)?.unwrap();
     let compact: Value = serde_json::from_str(&compact)?;
     for mutation in ["source_order", "extra_field", "unknown_error", "invalid_date", "altered_row",
-        "radar_order","radar_identity","radar_round","radar_score","radar_duplicate"] {
+        "radar_order","radar_identity","radar_round","radar_score","radar_duplicate",
+        "swe_order","swe_identity","swe_score","swe_shape","swe_cost"] {
+        let (mut mutation_store, bindings) = execution(&engine, &component, &linker, "fixture", allow)?;
         let mut value = compact.clone();
         match mutation {
             "source_order" => value.as_array_mut().unwrap().swap(0,1),
@@ -484,9 +490,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "radar_round" => value[0]["rows"][1]["roundId"] = json!("different-round"),
             "radar_score" => value[0]["rows"][0]["pelicanScore"] = json!(100.1),
             "radar_duplicate" => value[0]["rows"][1] = value[0]["rows"][0].clone(),
+            "swe_order" => value[1]["rows"].as_array_mut().unwrap().swap(0,1),
+            "swe_identity" => value[1]["rows"][0]["key"] = json!("other"),
+            "swe_score" => value[1]["rows"][0]["passAt4"] = json!(1.1),
+            "swe_cost" => value[1]["rows"][0]["averageCostUsd"] = json!(-1.0),
+            "swe_shape" => {
+                value[1]["rows"][0].as_object_mut().unwrap().remove("provider");
+                value[1]["rows"][0]["extra"] = Value::Null;
+            }
             _ => value[0]["rows"][0]["untrusted"] = json!(true),
         }
-        assert!(guest.call_normalize(&mut store, "health-snapshot-v1", input, &serde_json::to_string(&value)?)?.is_err(), "reject compact mutation {mutation}");
+        assert!(bindings.memeloop_token_center_service_data_v1().call_normalize(&mut mutation_store,
+            "health-snapshot-v1", input, &serde_json::to_string(&value)?)?.is_err(), "reject compact mutation {mutation}");
     }
     let mut all_errors = compact;
     for value in all_errors.as_array_mut().unwrap() {

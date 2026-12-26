@@ -67,7 +67,17 @@ The component accepts only the exact approved configuration in
 `component/sources.json`, also embedded in the signed manifest. HTTP uses
 fixed public GET/HEAD headers and no automatic retries. HEAD is restricted to the exact robots endpoints: successful HTML metadata and 404/410 skip the robots body, text robots use GET with the existing 65KiB limit, and HEAD 405/501 falls back to bounded GET. Other HEAD failures remain source errors. Robots and data requests for all
 the sources and normalization share the host execution deadline; endpoint
-`timeout_millis` is 30000, further bounded by the host execution timeout. Ordinary request, robots, JSON and normalization failures are isolated per source with a fixed error code, empty rows and unknown (empty) fetchedAt. Successful sources retain their actual HTTP Date and rows. All sources failing returns an error, preserving the host's durable last-good endpoint snapshot; Wasm traps also remain whole-call failures. Collection normalizes all input rows before ranking and truncating to 24, then emits a compact intermediate payload. Normalize validates its source order, dates, safe errors and canonical bounded rows before producing the unchanged public schema.
+`timeout_millis` is 30000, further bounded by the host execution timeout. Ordinary request, robots, JSON and normalization failures are isolated per source with a fixed error code, empty rows and unknown (empty) fetchedAt. Successful sources retain their actual HTTP Date and rows. All sources failing returns an error, preserving the host's durable last-good endpoint snapshot; Wasm traps also remain whole-call failures. Collection emits compact records, with up to 24 probe rows, 64 Radar or FrontierPhysics configurations, or 128 DeepSWE configurations. Normalize validates source order, dates, safe errors and canonical bounded rows.
+
+DeepSWE uses the [v1.1 leaderboard](https://deepswe.datacurve.ai/artifacts/v1.1/leaderboard-live.json)
+linked by the [official site](https://deepswe.datacurve.ai/). Its `generated_at`
+is the generation time of the board, not the latest job's finish time, a
+[changelog](https://deepswe.datacurve.ai/changelog) date or a successful collection.
+If absent the time remains unknown. A board older than 30 days remains visible
+as old even after a successful fetch. Each record represents one configuration;
+the chart ranks the returned configurations independently for each metric before
+showing the top twelve. An oversized board fails that source rather than
+silently dropping lower pass-rate configurations from the cost and Pass@4 rankings.
 
 The WIT has no clock import. The component requires a valid upstream HTTP Date
 for each successful data response and uses it for embedded `fetchedAt`; the

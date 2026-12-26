@@ -86,6 +86,9 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
         _ => return Err("invalid_normalizer".into()),
     };
     let input = body[key].as_array().ok_or("invalid_payload")?;
+    if source.normalizer == "deepswe_v1" && input.len() > deepswe::MAX_CONFIGURATIONS {
+        return Err("invalid_payload".into());
+    }
     let mut result = Vec::new();
     let mut ranked = Vec::new();
     for item in input {
@@ -141,18 +144,13 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
             let Some(rate) = fraction(&item["pass_rate"]) else { continue; };
             let config = text(&item["config"]);
             let harness = text(&item["harness"]);
-            let id: String = if !config.is_empty() { config.clone() } else {
-                let mut key = format!("{model}:{effort}");
-                if !harness.is_empty() { key.push(':'); key.push_str(&harness); }
-                key.chars().take(180).collect()
-            };
+            let id = deepswe::key(&model, &effort, &config, &harness);
             ranked.push((rate,id,item,model,effort,config,harness));
         }
     }
-    // Stable ties preserve input order. Build the thirteen output fields only
-    // for the retained rows; the remaining candidates need only their rank.
+    // Pass rate orders the records, but cannot shortlist other metrics.
     ranked.sort_by(|a,b| b.0.partial_cmp(&a.0).unwrap().then_with(|| a.1.cmp(&b.1)));
-    for (rate,id,item,model,effort,config,harness) in ranked.into_iter().take(24) {
+    for (rate,id,item,model,effort,config,harness) in ranked {
         result.push(json!({"key":id,"model":model,"effort":effort,"passRate":rate,
             "harness":(!harness.is_empty()).then_some(harness),"config":(!config.is_empty()).then_some(config),
             "provider":nullable_text(&item["provider"]),"costBasis":nullable_text(&item["cost_basis"]),
@@ -166,7 +164,7 @@ fn rows(source: &Source, body: &Value) -> Result<(Option<String>, Vec<Value>), S
         result.sort_by(|a,b| rank(a).cmp(&rank(b)).then_with(|| a["key"].as_str().cmp(&b["key"].as_str())));
     }
     let updated = if source.normalizer == "aixhan_v1" { result.iter().filter_map(|v| v["checkedAt"].as_str()).max().map(str::to_owned) } else { updated };
-    result.truncate(24);
+    if source.normalizer == "aixhan_v1" { result.truncate(24); }
     Ok((updated, result))
 }
 fn nullable_text(value: &Value) -> Value { let v = text(value); if v.is_empty() { Value::Null } else { json!(v) } }
@@ -272,8 +270,7 @@ thread_local! {
 const SOURCE_ERRORS: &[&str] = &["network", "network_destination", "network_request",
     "network_response_read", "network_deadline", "invalid_http_envelope", "http_status", "body_limit",
     "content_type", "robots_unavailable", "robots_denied", "missing_source_date", "invalid_json", "invalid_payload"];
-// Rebuild only the bounded canonical rows through the same normalizers. Equality
-// rejects extra fields, altered keys, out-of-range numbers and unsorted rows.
+// Validate bounded benchmark records directly and rebuild only probe rows.
 fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
     if source.normalizer == "frontierphysics_v1" {
         return frontier::valid(&mut value.rows, value.source_updated_at.as_deref());
@@ -281,25 +278,19 @@ fn valid_compact_rows(source: &Source, value: &mut CompactSource) -> bool {
     if source.normalizer == "codexradar_four_v1" {
         return radar::valid(&value.rows, value.source_updated_at.as_deref());
     }
+    if source.normalizer == "deepswe_v1" { return deepswe::valid(&value.rows); }
     if value.rows.len() > 24 { return false; }
-    let input: Vec<Value> = value.rows.iter().map(|r| match source.normalizer.as_str() {
-        "deepswe_v1" => json!({"model":r["model"],"reasoning_effort":r["effort"],"pass_rate":r["passRate"],
-            "pass_at_4":r["passAt4"],"mean_cost_usd":r["averageCostUsd"],"mean_output_tokens":r["outputTokens"],
-            "mean_agent_steps":r["agentSteps"],"n_attempted":r["samples"],
-            "harness":r["harness"],"config":r["config"],"provider":r["provider"],"cost_basis":r["costBasis"]}),
-        _ => {
-            let history: Vec<Value> = (0..6).filter_map(|index| {
-                r.get(format!("sample{index}At")).map(|at| json!({"checkedAt":at,
-                    "status":r[format!("sample{index}Status")], "latencyMs":r[format!("sample{index}LatencyMs")]}))
-            }).collect();
-            json!({"items":history,"latest":{"id":r["key"],"name":r["name"],"model":r["model"],"type":r["providerType"],
-            "status":r["status"],"latencyMs":r["latencyMs"],"pingLatencyMs":r["pingLatencyMs"],
-            "checkedAt":r["checkedAt"],"message":r["message"]}})
-        },
+    let input: Vec<Value> = value.rows.iter().map(|r| {
+        let history: Vec<Value> = (0..6).filter_map(|index| {
+            r.get(format!("sample{index}At")).map(|at| json!({"checkedAt":at,
+                "status":r[format!("sample{index}Status")], "latencyMs":r[format!("sample{index}LatencyMs")]}))
+        }).collect();
+        json!({"items":history,"latest":{"id":r["key"],"name":r["name"],"model":r["model"],"type":r["providerType"],
+        "status":r["status"],"latencyMs":r["latencyMs"],"pingLatencyMs":r["pingLatencyMs"],
+        "checkedAt":r["checkedAt"],"message":r["message"]}})
     }).collect();
-    let key = match source.normalizer.as_str() { "deepswe_v1" => "rows", _ => "providerTimelines" };
     let mut body = json!({});
-    body[key] = Value::Array(input);
+    body["providerTimelines"] = Value::Array(input);
     // sourceUpdatedAt covers all original observations, including rows removed
     // by the 24-row ranking cap; its canonical date is validated separately.
     rows(source, &body).is_ok_and(|(_, rows)| rows == value.rows)
@@ -353,7 +344,9 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
         if successful == 0 { return Err("all_sources_failed".into()); }
         let output = serde_json::to_string(&values).map_err(|_| "component_output")?;
         if output.len() > 1048576 { return Err("body_limit".into()); }
-        if output.len() <= 65_536 && id == "health-three-source-v1" {
+        // Full DeepSWE configurations plus Radar and probe histories can
+        // exceed 64 KiB. Only compact, exact-match snapshots are reused.
+        if output.len() <= 128 * 1024 && id == "health-three-source-v1" {
             HANDOFF.set(Some(Handoff { bytes: output.clone(), sources: values }));
         }
         Ok(output)

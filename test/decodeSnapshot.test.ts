@@ -1,10 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import { decodeSnapshot, SnapshotDecodeError } from '../src/server/decodeSnapshot.js';
 import { SnapshotService } from '../src/server/fetcher.js';
-import { MAX_CLOCK_SKEW_MS } from '../src/shared/limits.js';
+import { InvalidPayloadError, normalizeDeepSwe } from '../src/server/normalizers.js';
+import { SOURCE_SPECS } from '../src/server/sources.js';
+import { DEEPSWE_ROWS, MAX_CLOCK_SKEW_MS } from '../src/shared/limits.js';
 import { fixtureFetch, fixedNow } from './testUtils.js';
 
 describe('published snapshot decoder', () => {
+  it('keeps the whole DeepSWE board and its own generation time through collection and cache decode', async () => {
+    const now = () => new Date('2026-12-26T09:37:06Z');
+    const rows = Array.from({ length: 70 }, (_, i) => ({
+      model: `model-${i}`, config: `config-${i}`, pass_rate: (70 - i) / 100, mean_cost_usd: 70 - i,
+    }));
+    const deepswe = { rows, generated_at: '2026-09-22T06:27:15.860279+00:00',
+      latest_job: { finished_at: '2026-09-01T07:35:13Z' } };
+    const snapshot = await new SnapshotService({
+      fetch: fixtureFetch({ deepswe }).fetch, sources: [SOURCE_SPECS.deepswe!], now,
+    }).read();
+    const source = decodeSnapshot(snapshot, now().getTime()).sources[0]!;
+    expect(source).toMatchObject({ status: 'stale', error: null, fetchedAt: now().toISOString(),
+      sourceUpdatedAt: '2026-09-22T06:27:15.860Z' });
+    expect(source.rows).toHaveLength(70);
+    expect(source.rows.at(-1)).toMatchObject({ key: 'config-69', averageCostUsd: 1 });
+    expect(normalizeDeepSwe({ ...deepswe, generated_at: null }).sourceUpdatedAt).toBeNull();
+    const full = Array.from({ length: DEEPSWE_ROWS }, (_, i) => ({ model: `m${i}`, pass_rate: 0.5 }));
+    const normalized = normalizeDeepSwe({ rows: full }).rows;
+    expect(normalized).toHaveLength(DEEPSWE_ROWS);
+    expect(() => normalizeDeepSwe({ rows: [...full, rows[0]] })).toThrow(InvalidPayloadError);
+    expect(() => decodeSnapshot({ ...snapshot, sources: [{ ...source, rows: [...normalized, source.rows[0]] }] },
+      now().getTime())).toThrow(SnapshotDecodeError);
+  });
+
   it('accepts the normalized built-in source contracts', async () => {
     const setup = fixtureFetch();
     const snapshot = await new SnapshotService({
