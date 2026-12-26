@@ -11,7 +11,10 @@ const packages = Object.freeze({
     id: 'claude-code-wire', directory: 'plugin-sources/claude-code-wire',
     source: 'ghcr.io/memeloop-online/mtc-claude-code-wire',
     files: ['plugin.json', 'plugin.wasm', 'README.md', 'LICENSE'],
-    claudeProvider: true,
+    metadataContract: {
+      version: '1.2.0', keys: ['configuration', 'providers', 'wire_shim'], host: 'claudeProvider',
+      acceptance: 'claude_external_provider_package',
+    },
   },
   'cursor-read': {
     id: 'mtc-cursor-read', directory: 'plugin-sources/cursor-read',
@@ -140,7 +143,6 @@ function hostContracts(hostDirectory) {
     && rule.properties?.provider_forward?.properties?.provider_id?.const === 'kimi-oauth')
     && contributions.anyOf?.some(rule => rule.properties?.managed_oauth_refresh?.items?.not?.properties?.provider_id?.const === 'kimi-oauth');
   return {
-    claudeProvider: Boolean(code?.legacy_credentials?.type === 'array' && code?.revocation_url?.format === 'uri'),
     cursorRead: properties.upstream_read?.properties?.operations?.const?.length === 1
       && properties.upstream_read.properties.operations.const[0] === 'model_catalog',
     codexProvider: Boolean(declaresRefresh('openai-codex')
@@ -178,6 +180,7 @@ function hostContracts(hostDirectory) {
       && properties.client_compaction.properties?.protocol?.const === 'responses_v2'
       && properties.client_compaction.properties?.summary_instruction?.type === 'string'),
     contextOnly: properties.post_auth_input?.const === 'context_only',
+    claudeProvider: Boolean(code?.legacy_credentials?.type === 'array' && code?.revocation_url?.format === 'uri'),
   };
 }
 
@@ -198,7 +201,6 @@ function detectHostContracts() {
 
 const contextOnlyAcceptance = 'context_only_model_guard_loads_in_official_host';
 const declaredHostAcceptance = item => item.cursorCatalog ? 'cursor_catalog_external_component_fields'
-  : item.claudeProvider ? 'claude_external_provider_package'
   : item.contextOnly ? contextOnlyAcceptance : item.metadataContract?.acceptance;
 
 function requireDeclaredHostAcceptance(item, evidence) {
@@ -238,9 +240,10 @@ function sourceRevision() {
 function validateManifest(item, manifest) {
   assert.equal(manifest.id, item.id);
   assert.match(manifest.version ?? '', /^\d+\.\d+\.\d+$/);
-  assert.equal(manifest.wit_version, item.cursorCatalog || item.claudeProvider ? '0.3.0' : '0.2.0');
-  if (item.claudeProvider) {
-    assert.equal(manifest.version, '1.2.0');
+  if (item.id === 'claude-code-wire') {
+    assert.equal(manifest.wit_version, '0.3.0');
+    assert.equal(manifest.version, item.metadataContract.version);
+    assert.deepEqual(Object.keys(manifest.contributions).sort(), item.metadataContract.keys);
     assert.equal(manifest.wasm, 'plugin.wasm');
     assert.deepEqual(manifest.capabilities, []);
     assert.deepEqual(manifest.contributions.providers.map(provider => provider.id), ['anthropic-claude']);
@@ -254,7 +257,10 @@ function validateManifest(item, manifest) {
     assert.equal(code.legacy_credentials[0].provider_driver, provider.id);
     assert.equal(code.legacy_credentials[0].original_refresh_url, adapter.refresh_url);
     assert.deepEqual(code.legacy_credentials[0].original_client, code.client_default);
-  } else if (item.cursorCatalog) {
+    return;
+  }
+  assert.equal(manifest.wit_version, item.cursorCatalog ? '0.3.0' : '0.2.0');
+  if (item.cursorCatalog) {
     assert.equal(manifest.version, '0.1.0');
     assert.equal(manifest.wasm, 'plugin.wasm');
     assert.deepEqual(manifest.capabilities, []);
@@ -563,8 +569,7 @@ function review() {
     const manifest = json(join(directory, 'plugin.json'));
     validateManifest(item, manifest);
     const files = packageHashes(item, directory);
-    const contractReady = item.claudeProvider ? contracts.claudeProvider
-      : item.cursorCatalog ? contracts.cursorRead : item.contextOnly ? contracts.contextOnly
+    const contractReady = item.cursorCatalog ? contracts.cursorRead : item.contextOnly ? contracts.contextOnly
       : item.metadataContract ? contracts[item.metadataContract.host] : true;
     const acceptance = declaredHostAcceptance(item);
     if (contractReady) eligible.push(name);
