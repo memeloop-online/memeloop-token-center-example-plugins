@@ -304,7 +304,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let frontier_timeout = Duration::from_millis(endpoints[1]["timeout_millis"].as_u64().unwrap());
-    assert_eq!(frontier_timeout, Duration::from_secs(12));
+    assert_eq!(frontier_timeout, TIMEOUT);
     for mode in ["fixture", "public_sizes", "frontier_content", "frontier_date", "frontier_interval", "timeout"] {
         let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
         store.set_epoch_deadline(frontier_timeout.as_millis().div_ceil(EPOCH_TICK.as_millis()) as u64);
