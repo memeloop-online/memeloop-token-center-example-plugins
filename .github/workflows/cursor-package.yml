@@ -55,7 +55,7 @@ jobs:
             exit 1
           fi
           grep -Eq '^[[:space:]]*export memeloop:upstream-read/catalog@0[.]1[.]0;' "$RUNNER_TEMP/cursor-package.wit"
-          grep -Eq '^[[:space:]]*export memeloop:upstream-read/cursor-quota@0[.]1[.]0;' "$RUNNER_TEMP/cursor-package.wit"
+          grep -Eq '^[[:space:]]*export memeloop:upstream-read/period-usage@0[.]1[.]0;' "$RUNNER_TEMP/cursor-package.wit"
           cd "$ARTIFACT_DIR"
           sha256sum plugin.json plugin.wasm > SHA256SUMS
       - name: Upload immutable Cursor package

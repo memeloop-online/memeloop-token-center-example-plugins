@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 wit_bindgen::generate!({
-    world: "cursor-read-plugin",
+    world: "account-read-plugin",
     path: "wit",
 });
 

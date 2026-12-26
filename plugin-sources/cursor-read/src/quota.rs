@@ -1,5 +1,5 @@
 use super::CursorRead;
-use super::exports::memeloop::upstream_read::cursor_quota::{Evidence, Guest, Usage};
+use super::exports::memeloop::upstream_read::period_usage::{Evidence, Guest, Usage};
 
 fn instant(value: u64) -> Option<i64> {
     i64::try_from(value).ok().filter(|value| *value > 0)
