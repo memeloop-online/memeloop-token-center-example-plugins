@@ -19,17 +19,19 @@ Legacy fingerprint configuration is ignored; it never causes identity injection.
 
 ## Login and installation
 
-The 1.1.0 source candidate also declares the community `claude-code-subscription`
-provider for a user's own Claude Code subscription, with host-owned manual PKCE
-and Codex Responses translation through generic Anthropic Messages. It is not
-ready for account enablement: see [host dependencies and validation boundaries](docs/subscription-provider.md).
-The existing built-in provider remains available. Anthropic receives inference
+Version 1.2.0 contributes `anthropic-claude` for a user's own Claude Code subscription.
+Use a host without the built-in driver and with the matching signed legacy credential
+and revocation contracts. The existing driver ID keeps native accounts and routes
+intact. The host handles manual PKCE, identity checks, refresh, model pagination
+and Responses translation through Anthropic Messages. Anthropic receives inference
 content; removing `metadata.user_id` does not guarantee zero leakage.
 
 OAuth login belongs to MTC's account connection flow and must be approved by the account owner. The plugin neither receives nor manages subscription credentials. Removing metadata does not establish account entitlement or guarantee that an upstream accepts a request.
 
 Use `plugin.wasm` and `plugin.json` from the same reviewed CI artifact or release. Validate against the target MTC version in an isolated environment before enabling it for an account. Do not combine old fingerprint-rewriting builds or manifests with this component.
 
-GitHub Actions runs privacy regression tests and builds the WASM component. Tests cover tracking removal, exact pass-through, preservation of inference content, and legacy configuration compatibility. Tagged releases publish the component, manifest, and checksums together.
-
-For signed OCI packaging, exact signer trust, digest evidence, and an isolated MTC installer rehearsal, see [OCI release and installation](docs/oci-release.md). Official packages are published from master; candidate packages use a separate repository and branch identity.
+Unsigned CI archives are for review only. The protected master workflow
+`publish-examples.yml` can sign `ghcr.io/memeloop-online/mtc-claude-code-wire`
+only after the pinned official host accepts the exact assembled package. Use the
+digest and workflow identity from its clean-install release descriptor. The
+standalone repository's historical signatures do not authorize this source.

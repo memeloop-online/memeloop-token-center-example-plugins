@@ -95,17 +95,17 @@ mod tests {
     }
 
     #[test]
-    fn subscription_provider_coexists_with_builtin_privacy_processing() {
+    fn subscription_provider_owns_the_existing_driver_and_only_its_wire_shim() {
         let manifest: Value = serde_json::from_str(include_str!("../plugin.json")).unwrap();
         let providers = manifest["contributions"]["providers"].as_array().unwrap();
         assert_eq!(providers.len(), 1);
         let provider = &providers[0];
-        assert_ne!(provider["id"], "anthropic-claude");
+        assert_eq!(provider["id"], "anthropic-claude");
         let drivers = manifest["contributions"]["wire_shim"]["drivers"]
             .as_array()
             .unwrap();
         assert!(drivers.contains(&provider["id"]));
-        assert!(drivers.contains(&serde_json::json!("anthropic-claude")));
+        assert_eq!(drivers.len(), 1);
         assert_eq!(manifest["capabilities"], serde_json::json!([]));
         assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(
@@ -253,22 +253,15 @@ mod tests {
             oauth_driver: String,
             provider_driver: String,
             identity_pointer: String,
-            original_client: OriginalClient,
+            original_client: PublicClient,
             original_refresh_url: String,
-        }
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct OriginalClient {
-            client_id: String,
-            redirect_uri: String,
-            scopes: Vec<String>,
-            client_secret: Option<String>,
         }
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct AuthorizationCode {
             legacy_credentials: Vec<LegacyMapping>,
             token_encoding: TokenEncoding,
+            revocation_url: String,
             include_state: bool,
             client_default: PublicClient,
         }
@@ -281,6 +274,10 @@ mod tests {
         let declaration = &adapter["authorization_code"];
         let parsed: AuthorizationCode = serde_json::from_value(declaration.clone()).unwrap();
         assert!(matches!(parsed.token_encoding, TokenEncoding::Json));
+        assert_eq!(
+            parsed.revocation_url,
+            "https://platform.claude.com/v1/oauth/token/revoke"
+        );
         assert!(parsed.include_state);
         assert_eq!(parsed.legacy_credentials.len(), 1);
         let legacy = &parsed.legacy_credentials[0];
@@ -298,11 +295,18 @@ mod tests {
             parsed.client_default.redirect_uri
         );
         assert_eq!(legacy.original_client.scopes, parsed.client_default.scopes);
-        assert!(legacy.original_client.client_secret.is_none());
-        let fixture: Value = serde_json::from_str(include_str!(
+        let mut fixture: Value = serde_json::from_str(include_str!(
             "../test-fixtures/legacy-publication/legacy-credential-mapping.json"
         ))
         .unwrap();
+        // The historical fixture explicitly serialized a null client secret.
+        assert_eq!(
+            fixture["original_client"]
+                .as_object_mut()
+                .unwrap()
+                .remove("client_secret"),
+            Some(Value::Null)
+        );
         assert_eq!(declaration["legacy_credentials"][0], fixture);
         assert_eq!(
             parsed.client_default.client_id,

@@ -1,11 +1,11 @@
 [package]
 name = "mtc-claude-code-wire"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 publish = false
 license = "Apache-2.0"
 description = "Claude Code wire-format shim plugin for memeloop-token-center"
-repository = "https://github.com/memeloop-online/claude-code-wire"
+repository = "https://github.com/memeloop-online/memeloop-token-center-example-plugins"
 
 # Standalone crate: intentionally outside the host cargo workspace so the
 # wasm guest dependency set (wit-bindgen, sha2) never leaks into the host

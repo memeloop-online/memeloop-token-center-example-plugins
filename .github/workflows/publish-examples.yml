@@ -3,6 +3,8 @@ name: verify and publish example plugins
 on:
   pull_request:
     paths:
+      - 'plugin-sources/claude-code-wire/**'
+      - '.github/workflows/claude-code-wire.yml'
       - '.github/workflows/publish-examples.yml'
       - 'scripts/*publication*'
       - 'scripts/verify-policy-rewrite.mjs'
@@ -26,6 +28,8 @@ on:
   push:
     branches: [master]
     paths:
+      - 'plugin-sources/claude-code-wire/**'
+      - '.github/workflows/claude-code-wire.yml'
       - '.github/workflows/publish-examples.yml'
       - 'scripts/*publication*'
       - 'scripts/verify-policy-rewrite.mjs'
@@ -55,6 +59,7 @@ on:
         default: all-compatible
         options:
           - all-compatible
+          - claude-code-wire
           - native-providers
           - cursor-read
 
@@ -66,6 +71,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  claude-component:
+    uses: ./.github/workflows/claude-code-wire.yml
+
   cursor-component:
     uses: ./.github/workflows/cursor-package.yml
 
@@ -73,7 +81,7 @@ jobs:
     uses: ./.github/workflows/antigravity-image-wire.yml
 
   verify:
-    needs: cursor-component
+    needs: [cursor-component, claude-component]
     name: verify exact examples in the real host
     outputs:
       publication_packages: ${{ steps.review.outputs.publication_packages }}
@@ -151,6 +159,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/example-tools" "$RUNNER_TEMP/example-components"
           tar -xzf "$RUNNER_TEMP/wasm-tools.tar.gz" -C "$RUNNER_TEMP/example-tools" --strip-components=1
           echo "$RUNNER_TEMP/example-tools" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: claude-code-wire-review-${{ github.sha }}
+          path: ${{ runner.temp }}/claude-component
+      - name: Reuse the tested Claude component and exact manifest
+        working-directory: ${{ runner.temp }}/claude-component
+        run: |
+          sha256sum --check SHA256SUMS
+          cmp plugin.json "$GITHUB_WORKSPACE/plugin-sources/claude-code-wire/plugin.json"
+          wasm-tools validate plugin.wasm
+          cp plugin.wasm "$RUNNER_TEMP/example-components/claude-code-wire.wasm"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: cursor-catalog-package-${{ github.sha }}
@@ -236,6 +255,17 @@ jobs:
           done
       - name: Detect declared plugin contracts in the official host revision
         run: node scripts/example-publication.mjs detect-host-contracts
+      - name: Require the pinned host to load the exact Claude provider before signing
+        if: env.CLAUDE_PROVIDER_READY == 'true'
+        working-directory: ${{ runner.temp }}/example-publication-host
+        env:
+          MTC_CLAUDE_PACKAGE: ${{ github.workspace }}/dist/examples/packages/claude-code-wire
+        run: |
+          set -eo pipefail
+          probe=plugin::tests::claude_external_provider_package
+          cargo test --locked --all-features --lib "$probe" -- --ignored --exact | tee "$RUNNER_TEMP/claude-contract.log"
+          grep -F "test $probe ... ok" "$RUNNER_TEMP/claude-contract.log"
+          sha256sum "$MTC_CLAUDE_PACKAGE"/plugin.{json,wasm} > "$RUNNER_TEMP/claude-accepted.sha256"
       - name: Load the exact context-only model guard through the official host
         if: env.POST_AUTH_CONTEXT_ONLY_READY == 'true'
         working-directory: ${{ runner.temp }}/example-publication-host

@@ -1,13 +1,13 @@
 {
   "id": "claude-code-wire",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "wit_version": "0.3.0",
   "wasm": "plugin.wasm",
   "capabilities": [],
   "contributions": {
     "providers": [
       {
-        "id": "claude-code-subscription",
+        "id": "anthropic-claude",
         "display_name": "Claude Code subscription (community)",
         "protocols": [
           "anthropic",
@@ -98,6 +98,7 @@
           "response_mode": "fragment_manual",
           "authorization_code": {
             "token_encoding": "json",
+            "revocation_url": "https://platform.claude.com/v1/oauth/token/revoke",
             "include_state": true,
             "client_default": {
               "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
@@ -127,8 +128,7 @@
                     "user:sessions:claude_code",
                     "user:mcp_servers",
                     "user:file_upload"
-                  ],
-                  "client_secret": null
+                  ]
                 },
                 "original_refresh_url": "https://platform.claude.com/v1/oauth/token"
               }
@@ -176,8 +176,7 @@
     ],
     "wire_shim": {
       "drivers": [
-        "anthropic-claude",
-        "claude-code-subscription"
+        "anthropic-claude"
       ],
       "protocols": [
         "anthropic"

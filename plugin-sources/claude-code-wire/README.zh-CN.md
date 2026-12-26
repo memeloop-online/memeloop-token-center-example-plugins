@@ -19,10 +19,9 @@
 
 ## 登录与安装
 
-1.1.0 源码候选新增社区 provider `claude-code-subscription`，面向用户自有 Claude Code
-订阅，通过宿主通用手动 PKCE 授权，并由通用 Anthropic Messages 桥接 Codex Responses。
-目前仍有宿主接口阻塞，不能作为已可用账号方案启用；详见
-[宿主依赖与验收边界](docs/subscription-provider.md)。保留现有内建 provider。
+1.2.0 通过插件注册 `anthropic-claude`，保留现有原生账户与路由的驱动 ID。
+请使用已移除同名内置驱动、支持旧凭据接管与撤销声明的宿主。
+宿主负责手动 PKCE、身份校验、刷新、模型分页和 Anthropic Messages 协议桥接。
 供应商仍会接收推理内容，移除 `metadata.user_id` 不代表零泄漏。
 
 订阅 OAuth 登录由 MTC 账号连接流程处理，并由账号所有者本人批准。插件不接收或管理订阅凭据。移除追踪字段不代表获得模型授权，也不能保证上游接受请求。
@@ -31,4 +30,4 @@
 
 测试与构建由 GitHub Actions 执行，覆盖追踪字段移除、原样透传、推理内容保持和旧配置兼容。版本发布会同时提供组件、清单与校验和。
 
-如需签名 OCI 包、准确的签名者信任信息、摘要证据及隔离的 MTC 安装演练，请参阅 [OCI 签名发布与安装](docs/oci-release.md)。正式包从 master 发布；候选包使用独立仓库与分支身份。
+未签名 CI 包仅供审阅。固定宿主验证完整包后，受保护的 master 工作流 `publish-examples.yml` 才能签名 `ghcr.io/memeloop-online/mtc-claude-code-wire`。安装时核对干净安装后生成的发布描述文件、摘要及工作流身份；独立旧仓库的签名不适用于此来源。
