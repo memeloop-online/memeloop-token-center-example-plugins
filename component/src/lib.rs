@@ -34,7 +34,15 @@ fn text(value: &Value) -> String {
     clean_text(value.as_str())
 }
 fn clean_text(value: Option<&str>) -> String {
-    value.unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect::<String>().trim().into()
+    let raw = value.unwrap_or("");
+    if raw.len() <= 160 && raw.is_ascii() && !raw.bytes().any(|b| b.is_ascii_control()) {
+        return raw.trim().to_owned();
+    }
+    let mut cleaned: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).take(160).collect();
+    if cleaned.trim().len() == cleaned.len() { return cleaned; }
+    cleaned.truncate(cleaned.trim_end().len());
+    cleaned.drain(..cleaned.len()-cleaned.trim_start().len());
+    cleaned
 }
 fn samples(value: &Value) -> Value { value.as_f64().filter(|v| v.is_finite() && *v >= 0.0).map_or(Value::Null, |v| json!(v.min(1e9).floor() as u64)) }
 fn fraction(value: &Value) -> Option<f64> {
@@ -46,9 +54,17 @@ fn bounded(value: &Value, max: f64) -> Value {
     value.as_f64().filter(|v| *v >= 0.0 && *v <= max).map_or(Value::Null, |v| json!(v))
 }
 mod aixhan;
+mod deepswe;
 
 fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
     if source.normalizer == "codexradar_four_v1" { return radar::rows(body); }
+    if source.normalizer == "deepswe_v1" {
+        match serde_json::from_slice(body) {
+            Ok(data) => return deepswe::rows(source, data),
+            Err(error) if !error.is_data() => return Err("invalid_json".into()),
+            Err(_) => {} // Keep the tolerant path for malformed individual rows.
+        }
+    }
     if source.normalizer == "aixhan_v1" {
         // The typed fast path ignores fields outside the projection. If an
         // individual field changes type, preserve the tolerant legacy parsing.
@@ -244,6 +260,13 @@ struct CompactSource {
     error: Option<String>,
     attempts: u32,
 }
+// collect and normalize run on one fresh component instance. Reuse only
+// exact compact bytes, once, never raw HTTP bodies. Independent calls and
+// any changed input still deserialize normally. Both paths validate rows.
+struct Handoff { bytes: String, sources: Vec<CompactSource> }
+thread_local! {
+    static HANDOFF: std::cell::Cell<Option<Handoff>> = const { std::cell::Cell::new(None) };
+}
 const SOURCE_ERRORS: &[&str] = &["network", "network_destination", "network_request",
     "network_response_read", "network_deadline", "invalid_http_envelope", "http_status", "body_limit",
     "content_type", "robots_unavailable", "robots_denied", "missing_source_date", "invalid_json", "invalid_payload"];
@@ -295,6 +318,7 @@ struct PublicSnapshot<'a> {
 
 impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
     fn collect(id: String, input: String) -> Result<String,String> {
+        HANDOFF.set(None);
         let (config, collector) = config(&input)?;
         if id != collector { return Err("invalid_collector".into()); }
         let mut values = Vec::new();
@@ -327,13 +351,20 @@ impl exports::memeloop::token_center::service_data_v1::Guest for Collector {
         if successful == 0 { return Err("all_sources_failed".into()); }
         let output = serde_json::to_string(&values).map_err(|_| "component_output")?;
         if output.len() > 1048576 { return Err("body_limit".into()); }
+        if output.len() <= 65_536 && id == "health-three-source-v1" {
+            HANDOFF.set(Some(Handoff { bytes: output.clone(), sources: values }));
+        }
         Ok(output)
     }
     fn normalize(id: String, input: String, collected: String) -> Result<String,String> {
+        let handoff = HANDOFF.take();
         if id != "health-snapshot-v1" { return Err("invalid_normalizer".into()); }
         let (config, _) = config(&input)?;
         if collected.len() > 1048576 { return Err("body_limit".into()); }
-        let values: Vec<CompactSource> = serde_json::from_str(&collected).map_err(|_| "invalid_payload")?;
+        let values = match handoff {
+            Some(saved) if saved.bytes == collected => saved.sources,
+            _ => serde_json::from_str(&collected).map_err(|_| "invalid_payload")?,
+        };
         if values.len() != config.sources.len() { return Err("invalid_payload".into()); }
         let mut snapshots = Vec::new();
         let mut generated: Option<String> = None;

@@ -296,6 +296,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if mode == "public_sizes" {
+            // An independent instance must validate the compact bytes without
+            // any handoff and produce exactly the same public snapshot.
+            let (mut cold, fresh) = execution(&engine, &component, &linker, mode, allow)?;
+            let independent = fresh.memeloop_token_center_service_data_v1()
+                .call_normalize(&mut cold, "health-snapshot-v1", input, &collected)?.unwrap();
+            assert_eq!(independent, normalized);
             // December response date, fresh Radar round and September SWE/probe samples.
             assert_eq!(snapshot["sources"][0]["status"], "ok");
             assert_eq!(snapshot["sources"][1]["status"], "stale");
