@@ -78,6 +78,19 @@ as old even after a successful fetch. Each record represents one configuration;
 the chart ranks the returned configurations independently for each metric before
 showing the top twelve. An oversized board fails that source rather than
 silently dropping lower pass-rate configurations from the cost and Pass@4 rankings.
+The Wasm reader stops when a 129th entry is encountered, before decoding that
+entry. Non-object entries count against the bound and do not trigger a retry
+through an unbounded JSON tree.
+
+The verify workflow replays the same live Radar and AixHan responses with
+80, 96 and 128 DeepSWE configurations. It keeps all published configurations
+and adds marked copies of complete rows in a temporary directory only. If the
+board already exceeds a target, that case keeps all published rows. Each
+case gets a fresh instance and the same shared collect/normalize budget.
+`health-growth-evidence.json` records the measured fuel and input sizes; each
+supported growth case must leave at least 10% fuel. A separate 1 MiB array
+of tiny entries must fail only DeepSWE and preserve both companion outputs.
+These are measured workloads, not guarantees for arbitrary upstream shapes.
 
 The WIT has no clock import. The component requires a valid upstream HTTP Date
 for each successful data response and uses it for embedded `fetchedAt`; the

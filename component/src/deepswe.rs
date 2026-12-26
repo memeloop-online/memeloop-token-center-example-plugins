@@ -1,6 +1,7 @@
 use super::{bounded, date, fraction, nullable_text, object::Object, samples, text};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::{self, IgnoredAny, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer}};
 use serde_json::{Value, json};
+use std::fmt;
 
 pub const MAX_CONFIGURATIONS: usize = 128;
 
@@ -54,7 +55,63 @@ pub fn valid(rows: &[Value]) -> bool {
 struct Payload {
     #[serde(default)]
     generated_at: Value,
-    rows: Vec<Object<Projected>>,
+    #[serde(deserialize_with = "bounded_rows")]
+    rows: Vec<Projected>,
+}
+
+// Do not ask serde to allocate a Vec for the entire input. SeqAccess calls
+// Reject only if another element exists, before reading any of its contents.
+fn bounded_rows<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Projected>, D::Error> {
+    struct Reject;
+    impl<'de> Deserialize<'de> for Reject {
+        fn deserialize<D: Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+            Err(de::Error::custom("too many DeepSWE configurations"))
+        }
+    }
+    struct Rows;
+    impl<'de> Visitor<'de> for Rows {
+        type Value = Vec<Projected>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a bounded DeepSWE configuration array")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut input: A) -> Result<Self::Value, A::Error> {
+            let mut rows = Vec::new();
+            while rows.len() < MAX_CONFIGURATIONS {
+                let Some(Row(row)) = input.next_element()? else { return Ok(rows); };
+                rows.push(row);
+            }
+            input.next_element::<Reject>()?;
+            Ok(rows)
+        }
+    }
+    d.deserialize_seq(Rows)
+}
+
+// Non-object entries count towards the limit and yield no score. Handle
+// them in the same pass: a bad row must never trigger a whole-body retry.
+struct Row(Projected);
+impl<'de> Deserialize<'de> for Row {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Entry;
+        impl<'de> Visitor<'de> for Entry {
+            type Value = Row;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("a DeepSWE entry") }
+            fn visit_map<M: MapAccess<'de>>(self, input: M) -> Result<Row, M::Error> {
+                Projected::deserialize(MapAccessDeserializer::new(input)).map(Row)
+            }
+            fn visit_unit<E: de::Error>(self) -> Result<Row, E> { Ok(Row(Projected::default())) }
+            fn visit_str<E: de::Error>(self, _: &str) -> Result<Row, E> { self.visit_unit() }
+            fn visit_bool<E: de::Error>(self, _: bool) -> Result<Row, E> { self.visit_unit() }
+            fn visit_i64<E: de::Error>(self, _: i64) -> Result<Row, E> { self.visit_unit() }
+            fn visit_u64<E: de::Error>(self, _: u64) -> Result<Row, E> { self.visit_unit() }
+            fn visit_f64<E: de::Error>(self, _: f64) -> Result<Row, E> { self.visit_unit() }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut input: A) -> Result<Row, A::Error> {
+                while input.next_element::<IgnoredAny>()?.is_some() {}
+                self.visit_unit()
+            }
+        }
+        d.deserialize_any(Entry)
+    }
 }
 
 // Fixed slots avoid allocating and looking up a map of source field names
@@ -68,22 +125,10 @@ struct Projected {
 }
 
 pub fn rows(bytes: &[u8]) -> Result<(Option<String>, Vec<Value>), String> {
-    let Object(body): Object<Payload> = match serde_json::from_slice(bytes) {
-        Ok(body) => body,
-        Err(error) if !error.is_data() => return Err("invalid_json".into()),
-        Err(_) => {
-            // Preserve the tolerant path for individual non-object rows.
-            // They count towards the input bound but cannot produce a score.
-            let mut raw: Value = serde_json::from_slice(bytes).map_err(|_| "invalid_json")?;
-            for row in raw.get_mut("rows").and_then(Value::as_array_mut).ok_or("invalid_payload")? {
-                if !row.is_object() { *row = json!({}); }
-            }
-            serde_json::from_value(raw).map_err(|_| "invalid_payload")?
-        }
-    };
-    if body.rows.len() > MAX_CONFIGURATIONS { return Err("invalid_payload".into()); }
+    let Object(body): Object<Payload> = serde_json::from_slice(bytes)
+        .map_err(|error| if error.is_data() { "invalid_payload" } else { "invalid_json" })?;
     let mut ranked = Vec::with_capacity(body.rows.len());
-    for Object(item) in &body.rows {
+    for item in &body.rows {
         let model = text(&item.model);
         if model.is_empty() { continue; }
         let Some(rate) = fraction(&item.pass_rate) else { continue; };

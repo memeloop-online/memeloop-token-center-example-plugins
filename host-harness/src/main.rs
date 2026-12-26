@@ -89,6 +89,18 @@ impl memeloop::token_center::host::Host for State {
             bytes = serde_json::to_vec(&json!({"rows":(0..129).map(|i|
                 json!({"model":format!("model-{i}"),"pass_rate":0.5})).collect::<Vec<_>>()})).unwrap();
         }
+        if !robots && self.mode == "partial_deepswe_stop" && source["source"] == "deepswe" {
+            // The 129th item is intentionally truncated. Parsing its contents
+            // or retrying a full Value tree would return invalid_json instead.
+            bytes = format!(r#"{{"rows":[{}{{"model":"#, "{},".repeat(128)).into_bytes();
+        }
+        if !robots && self.mode == "mixed" && source["source"] == "deepswe" {
+            let mut value: Value = serde_json::from_slice(&bytes).unwrap();
+            value["rows"].as_array_mut().unwrap().splice(0..0, [
+                Value::Null, json!(true), json!(42), json!("ignored"), json!(["not", "an", "object"]),
+            ]);
+            bytes = serde_json::to_vec(&value).unwrap();
+        }
         if !robots && self.mode == "partial_aixhan_array" && source["source"] == "aixhan" {
             let value: Value = serde_json::from_slice(&bytes).unwrap();
             bytes = serde_json::to_vec(&json!([value["providerTimelines"]])).unwrap();
@@ -312,7 +324,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "partial_duplicate", "partial_protocol", "partial_missing_score", "partial_round", "partial_configurations",
         "partial_combined_array", "partial_pelican_array", "partial_scores_array",
         "partial_row_array", "partial_interval_array", "partial_board_array", "partial_deepswe_array", "partial_aixhan_array",
-        "partial_timeline_array", "partial_latest_array", "partial_item_array", "partial_deepswe_limit",
+        "partial_timeline_array", "partial_latest_array", "partial_item_array", "partial_deepswe_limit", "partial_deepswe_stop",
         "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "robots_denied_one", "body_cap"] {
         println!("bounded component scenario: {mode}");
         let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
@@ -336,7 +348,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("scenario {mode}: collect {collect_fuel}, full {full_fuel}/{FUEL}");
         if mode.starts_with("partial_") || mode == "robots_denied_one" || mode == "body_cap" {
             let failed = match mode {
-                "partial_1" | "partial_deepswe_array" | "partial_deepswe_limit" => 1,
+                "partial_1" | "partial_deepswe_array" | "partial_deepswe_limit" | "partial_deepswe_stop" => 1,
                 "partial_2" | "partial_aixhan_array" | "partial_timeline_array" | "partial_latest_array" | "partial_item_array" => 2,
                 _ => 0,
             };
@@ -384,6 +396,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::fs::write("component-snapshot.json", normalized)?;
         }
         if mode == "mixed" {
+            assert_eq!(snapshot["sources"][1], snapshots[0]["sources"][1]);
             let source = &snapshot["sources"][2];
             assert_eq!(source["sourceUpdatedAt"], "2026-09-07T08:30:00.000Z");
             let row = source["rows"].as_array().unwrap().iter().find(|r| r["key"] == "mixed-one").unwrap();
