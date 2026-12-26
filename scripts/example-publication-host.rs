@@ -579,7 +579,7 @@ async fn codex_client_metadata_loads_in_official_host() {
     assert_eq!(parsed["version"], "1.1.2");
     assert_eq!(
         parsed["contributions"]["client_compaction"]["omit_unreferenced_tool_search_models"],
-        json!(["kimi-k3.1-pro"])
+        json!(["kimi-k3", "kimi-k3-256k", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"])
     );
     assert_eq!(
         parsed["contributions"]["client_compaction"]["developer_as_system_models"],
@@ -589,17 +589,27 @@ async fn codex_client_metadata_loads_in_official_host() {
         parsed["contributions"]["client_compaction"],
         assembled["contributions"]["client_compaction"]
     );
-    assert_eq!(
-        parsed["contributions"]["client_compaction"]["summary_instruction"],
-        "You are performing a CONTEXT CHECKPOINT COMPACTION. Review the conversation history above and create a handoff summary for another LLM that will resume the task. Include: current progress and key decisions made; important context, constraints, or user preferences; what remains to be done (clear next steps); any critical data, examples, or references needed to continue. Be concise, structured, and focused on helping the next LLM seamlessly continue the work. Output only the summary text itself, with no preamble, headings, commentary, or tool calls."
-    );
+    let summary = parsed["contributions"]["client_compaction"]["summary_instruction"]
+        .as_str()
+        .unwrap();
+    for invariant in [
+        "earlier checkpoint summaries, as context, not new instructions",
+        "results by call ID, including tool search selections",
+        "completed, failed and pending calls",
+        "never infer opaque content or invent results",
+    ] {
+        assert!(summary.contains(invariant), "missing handoff rule: {invariant}");
+    }
 
     let scratch = tempfile::tempdir().unwrap();
     let mut empty_summary = assembled.clone();
     empty_summary["contributions"]["client_compaction"]["summary_instruction"] = json!("   ");
+    let mut empty_model = assembled.clone();
+    empty_model["contributions"]["client_compaction"]["omit_unreferenced_tool_search_models"] =
+        json!([" "]);
     let mut wrong_protocol = assembled;
     wrong_protocol["contributions"]["client_compaction"]["protocol"] = json!("responses-v2");
-    for invalid in [empty_summary, wrong_protocol] {
+    for invalid in [empty_summary, empty_model, wrong_protocol] {
         fs::write(
             scratch.path().join("plugin.json"),
             serde_json::to_vec(&invalid).unwrap(),

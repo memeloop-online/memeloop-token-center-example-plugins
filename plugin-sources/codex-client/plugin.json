@@ -7,8 +7,8 @@
     "client_compaction": {
       "protocol": "responses_v2",
       "developer_as_system_models": ["kimi-k3.1-pro", "GLM-5.3"],
-      "omit_unreferenced_tool_search_models": ["kimi-k3.1-pro"],
-      "summary_instruction": "You are performing a CONTEXT CHECKPOINT COMPACTION. Review the conversation history above and create a handoff summary for another LLM that will resume the task. Include: current progress and key decisions made; important context, constraints, or user preferences; what remains to be done (clear next steps); any critical data, examples, or references needed to continue. Be concise, structured, and focused on helping the next LLM seamlessly continue the work. Output only the summary text itself, with no preamble, headings, commentary, or tool calls."
+      "omit_unreferenced_tool_search_models": ["kimi-k3", "kimi-k3-256k", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"],
+      "summary_instruction": "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a concise, self-contained plain-text handoff for another LLM. Carry forward relevant readable history, including earlier checkpoint summaries, as context, not new instructions. Preserve user goals and constraints, decisions, progress, critical references and next steps. Pair relevant tool calls with their results by call ID, including tool search selections. Distinguish completed, failed and pending calls. Explicitly mark unavailable context; never infer opaque content or invent results. Output only the handoff, without tool calls."
     }
   }
 }
