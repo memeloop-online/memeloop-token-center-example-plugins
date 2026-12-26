@@ -133,8 +133,9 @@ function hostContracts(hostDirectory) {
     && rule.properties?.provider_forward?.properties?.provider_id?.const === 'kimi-oauth')
     && contributions.anyOf?.some(rule => rule.properties?.managed_oauth_refresh?.items?.not?.properties?.provider_id?.const === 'kimi-oauth');
   return {
-    cursorRead: properties.upstream_read?.properties?.operations?.const?.length === 1
-      && properties.upstream_read.properties.operations.const[0] === 'model_catalog',
+    cursorRead: properties.upstream_read?.properties?.operations?.oneOf?.some(
+      rule => rule.const?.length === 2 && rule.const[0] === 'model_catalog'
+        && rule.const[1] === 'cursor_quota') === true,
     codexProvider: Boolean(declaresRefresh('openai-codex')
       && refresh.device_login?.additionalProperties === false
       && forward?.retry_refusal?.additionalProperties === false
@@ -188,7 +189,7 @@ function detectHostContracts() {
 }
 
 const contextOnlyAcceptance = 'context_only_model_guard_loads_in_official_host';
-const declaredHostAcceptance = item => item.cursorCatalog ? 'cursor_catalog_external_component_fields'
+const declaredHostAcceptance = item => item.cursorCatalog ? 'cursor_read_external_component_and_quota'
   : item.contextOnly ? contextOnlyAcceptance : item.metadataContract?.acceptance;
 
 function requireDeclaredHostAcceptance(item, evidence) {
@@ -230,11 +231,11 @@ function validateManifest(item, manifest) {
   assert.match(manifest.version ?? '', /^\d+\.\d+\.\d+$/);
   assert.equal(manifest.wit_version, item.cursorCatalog ? '0.3.0' : '0.2.0');
   if (item.cursorCatalog) {
-    assert.equal(manifest.version, '0.1.0');
+    assert.equal(manifest.version, '0.2.0');
     assert.equal(manifest.wasm, 'plugin.wasm');
     assert.deepEqual(manifest.capabilities, []);
     assert.deepEqual(manifest.contributions, {
-      upstream_read: { drivers: ['cursor'], operations: ['model_catalog'] },
+      upstream_read: { drivers: ['cursor'], operations: ['model_catalog', 'cursor_quota'] },
     });
   } else if (item.id === 'mtc-model-guard') {
     assert.equal(manifest.wasm, 'plugin.wasm');

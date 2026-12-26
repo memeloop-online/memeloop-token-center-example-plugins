@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 wit_bindgen::generate!({
-    world: "upstream-read-plugin",
+    world: "cursor-read-plugin",
     path: "wit",
 });
 
@@ -11,6 +11,9 @@ use exports::memeloop::upstream_read::catalog::Guest;
 
 #[cfg(any(target_arch = "wasm32", test))]
 struct CursorRead;
+
+#[cfg(any(target_arch = "wasm32", test))]
+mod quota;
 
 #[cfg(any(target_arch = "wasm32", test))]
 impl Guest for CursorRead {
