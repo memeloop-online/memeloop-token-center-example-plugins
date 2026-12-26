@@ -1,5 +1,5 @@
-use crate::date;
-use serde::{Deserialize, Deserializer, de::{MapAccess, Visitor, value::MapAccessDeserializer}};
+use crate::{date, object::Object};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -39,26 +39,6 @@ fn score(value: &Value) -> Option<f64> {
 fn count(value: &Value) -> Option<u64> {
     value.as_f64().filter(|n| (1.0..=9_007_199_254_740_991.0).contains(n) && n.fract() == 0.0)
         .map(|n| n as u64)
-}
-
-// Derived structs also accept positional sequences. Require named fields at
-// each object boundary, forwarding the original map without buffering it.
-struct Object<T>(T);
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct Named<T>(std::marker::PhantomData<T>);
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for Named<T> {
-            type Value = Object<T>;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a Radar object with named fields")
-            }
-            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
-                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
-            }
-        }
-        d.deserialize_map(Named::<T>(std::marker::PhantomData))
-    }
 }
 
 // Skip per-task results, pricing and provenance while decoding the feed.

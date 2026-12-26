@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 wit_bindgen::generate!({ path: "../wit", world: "service-data-plugin" });
 mod frontier;
+mod object;
 mod radar;
 struct Collector;
 export!(Collector);
@@ -60,7 +61,7 @@ fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>
     if source.normalizer == "codexradar_four_v1" { return radar::rows(body); }
     if source.normalizer == "deepswe_v1" {
         match serde_json::from_slice(body) {
-            Ok(data) => return deepswe::rows(source, data),
+            Ok(object::Object(data)) => return deepswe::rows(source, data),
             Err(error) if !error.is_data() => return Err("invalid_json".into()),
             Err(_) => {} // Keep the tolerant path for malformed individual rows.
         }
@@ -69,7 +70,7 @@ fn json_rows(source: &Source, body: &[u8]) -> Result<(Option<String>, Vec<Value>
         // The typed fast path ignores fields outside the projection. If an
         // individual field changes type, preserve the tolerant legacy parsing.
         match serde_json::from_slice(body) {
-            Ok(data) => return aixhan::rows(data),
+            Ok(object::Object(data)) => return aixhan::rows(data),
             Err(error) if !error.is_data() => return Err("invalid_json".into()),
             Err(_) => {}
         }

@@ -82,6 +82,13 @@ impl memeloop::token_center::host::Host for State {
             bytes = public_size_fixture(source["source"].as_str().unwrap(), bytes, self.mode == "near_cap");
         }
         if !robots && self.mode == "body_cap" && source["source"] == "codexradar" { return Err("plugin HTTP response exceeds its configured body limit".into()); }
+        if !robots && self.mode == "partial_deepswe_array" && source["source"] == "deepswe" {
+            bytes = serde_json::to_vec(&json!(["2026-12-26T00:00:00Z",[{"model":"m","pass_rate":0.5}]])).unwrap();
+        }
+        if !robots && self.mode == "partial_aixhan_array" && source["source"] == "aixhan" {
+            let value: Value = serde_json::from_slice(&bytes).unwrap();
+            bytes = serde_json::to_vec(&json!([value["providerTimelines"]])).unwrap();
+        }
         if !robots && source["source"] == "codexradar" && matches!(self.mode,
             "partial_duplicate" | "partial_protocol" | "partial_missing_score" | "partial_round" | "partial_configurations"
             | "partial_combined_array" | "partial_pelican_array" | "partial_scores_array"
@@ -286,7 +293,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(manifest["contributions"]["service_data"][0]["timeout_millis"], TIMEOUT.as_millis() as u64);
     for mode in ["fixture", "mixed", "robots_missing", "robots_gone", "robots_html_large", "head_405", "head_501", "public_sizes", "near_cap", "partial_duplicate", "partial_protocol", "partial_missing_score", "partial_round", "partial_configurations",
         "partial_combined_array", "partial_pelican_array", "partial_scores_array",
-        "partial_row_array", "partial_interval_array", "partial_board_array",
+        "partial_row_array", "partial_interval_array", "partial_board_array", "partial_deepswe_array", "partial_aixhan_array",
         "partial_0", "partial_1", "partial_2", "partial_json", "partial_shape", "partial_date", "robots_denied_one", "body_cap"] {
         println!("bounded component scenario: {mode}");
         let (mut store, bindings) = execution(&engine, &component, &linker, mode, allow)?;
@@ -309,7 +316,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         measurements.push(json!({"scenario":mode,"collect_fuel":collect_fuel,"normalize_fuel":full_fuel-collect_fuel,"full_fuel":full_fuel,"compact_bytes":collected.len()}));
         println!("scenario {mode}: collect {collect_fuel}, full {full_fuel}/{FUEL}");
         if mode.starts_with("partial_") || mode == "robots_denied_one" || mode == "body_cap" {
-            let failed = if mode == "partial_1" {1} else if mode == "partial_2" {2} else {0};
+            let failed = match mode {
+                "partial_1" | "partial_deepswe_array" => 1,
+                "partial_2" | "partial_aixhan_array" => 2,
+                _ => 0,
+            };
             for (i, source) in snapshot["sources"].as_array().unwrap().iter().enumerate() {
                 assert_eq!(source["status"], if i == failed {"error"} else if i == 0 {"ok"} else {"stale"});
                 if i == failed {
