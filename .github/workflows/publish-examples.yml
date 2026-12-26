@@ -85,7 +85,7 @@ jobs:
       actions: read
     env:
       # PR compatibility evidence only. Never used for release eligibility.
-      REVIEW_HOST_REVISION: f059b5507ea4c9576cfc4fa97d44cf03ae43e24a
+      REVIEW_HOST_REVISION: 549b35388660f0fe9de4075da9e4f748e38c28cb
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
