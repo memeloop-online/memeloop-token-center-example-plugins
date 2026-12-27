@@ -137,6 +137,8 @@ function hostContracts(hostDirectory) {
       rule => rule.const?.length === 2 && rule.const[0] === 'model_catalog'
         && rule.const[1] === 'period_usage') === true
       && properties.upstream_read.properties.connect?.required?.includes('source_import') === true
+      && properties.providers?.items?.properties?.oauth_adapter?.properties?.flow_kind
+        ?.enum?.includes('polling_pkce') === true
       && properties.providers?.items?.properties?.oauth_adapter?.properties?.polling
         ?.properties?.refresh_exchange?.const === 'bearer_empty_json',
     codexProvider: Boolean(declaresRefresh('openai-codex')
@@ -201,6 +203,7 @@ function requireDeclaredHostAcceptance(item, evidence) {
   assert.equal(evidence.source_revision, sourceRevision());
   assert.equal(evidence.host_source_revision, trust.host_source_revision);
   if (item.metadataContract) assert.equal(evidence.version, item.metadataContract.version);
+  if (item.cursorCatalog) assert.equal(evidence.version, '0.2.0');
   assert.deepEqual(evidence.host_acceptance, [acceptance]);
 }
 
@@ -241,6 +244,9 @@ function validateManifest(item, manifest) {
     const { providers, upstream_read: read } = manifest.contributions;
     assert.deepEqual(providers.map(provider => provider.id), ['cursor']);
     assert.equal(providers[0].oauth_adapter.flow_kind, 'polling_pkce');
+    assert.equal(providers[0].oauth_adapter.login_url, 'https://cursor.com/loginDeepControl');
+    assert.equal(providers[0].oauth_adapter.poll_url, 'https://api2.cursor.sh/auth/poll');
+    assert.equal(providers[0].oauth_adapter.refresh_url, 'https://api2.cursor.sh/auth/exchange_user_api_key');
     assert.equal(providers[0].config_schema.properties.base_url.const, 'https://api2.cursor.sh');
     assert.deepEqual(read.drivers, ['cursor']);
     assert.deepEqual(read.operations, ['model_catalog', 'period_usage']);
@@ -550,6 +556,9 @@ function review() {
       : item.metadataContract ? contracts[item.metadataContract.host] : true;
     const acceptance = declaredHostAcceptance(item);
     if (contractReady) eligible.push(name);
+    else if (item.cursorCatalog) {
+      console.log(`::notice::${item.id} ${manifest.version}: assembly only; the pinned host must support catalog, period usage, polling and source import before publication.`);
+    }
     else if (item.metadataContract) {
       console.log(`::notice::${item.id} ${manifest.version}: assembly only; the pinned host lacks ${item.metadataContract.host}. Host acceptance and publication are excluded.`);
     }

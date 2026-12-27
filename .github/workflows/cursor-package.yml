@@ -75,11 +75,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          # Keep the examples Cargo workspace out of the host's ancestor path.
+          path: .candidate-guest
           sparse-checkout: plugin-sources/cursor-read
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: memeloop-online/memeloop-token-center
-          ref: 515a5be066b1a3674305b846de46bb3e06dcd96f
+          ref: f7a4b95b738ad18e5b8ff5c524a8f228bfcd5b77
           path: .candidate-host
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -105,8 +107,9 @@ jobs:
           path: ${{ runner.temp }}/current
       - name: Check the exact candidate component and host contract
         run: |
-          cmp plugin-sources/cursor-read/wit/contract.wit .candidate-host/wit/upstream-read/contract.wit
-          cmp plugin-sources/cursor-read/plugin.json "$RUNNER_TEMP/current/plugin.json"
+          cmp .candidate-guest/plugin-sources/cursor-read/wit/contract.wit .candidate-host/wit/upstream-read/contract.wit
+          cmp .candidate-guest/plugin-sources/cursor-read/plugin.json "$RUNNER_TEMP/current/plugin.json"
+          jq -e '.id == "mtc-cursor-read" and .version == "0.2.0" and .wit_version == "0.3.0"' "$RUNNER_TEMP/current/plugin.json"
           cd "$RUNNER_TEMP/current"
           sha256sum --check --strict SHA256SUMS
       - name: Build the legacy reader from the released 0.1.0 source
@@ -123,6 +126,7 @@ jobs:
           cp "$guest/plugin.json" "$RUNNER_TEMP/legacy/"
           "$RUNNER_TEMP/tools/wasm-tools" component new "$guest/target/wasm32-unknown-unknown/release/mtc_cursor_read.wasm" -o "$RUNNER_TEMP/legacy/plugin.wasm"
           cd "$RUNNER_TEMP/legacy"
+          jq -e '.id == "mtc-cursor-read" and .version == "0.1.0"' plugin.json
           echo '1554a017889efe4f1d5f3df9716c0e25da393e34123e8ba111d34ef70bbab378  plugin.json' | sha256sum --check
           echo '76e53695003b1834f97aa5aaa20b69bb40b9f4e3d94f9d5428923fee2d8133e2  plugin.wasm' | sha256sum --check
       - name: Exercise both generations through the pinned application
