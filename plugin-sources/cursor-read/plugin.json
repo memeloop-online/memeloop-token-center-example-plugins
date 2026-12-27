@@ -1,13 +1,97 @@
 {
   "id": "mtc-cursor-read",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "wit_version": "0.3.0",
   "wasm": "plugin.wasm",
   "capabilities": [],
   "contributions": {
+    "providers": [{
+      "id": "cursor",
+      "display_name": "Cursor",
+      "protocols": ["openai"],
+      "modalities": ["text"],
+      "config_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["base_url", "network_scope"],
+        "properties": {
+          "base_url": {"const": "https://api2.cursor.sh", "readOnly": true},
+          "network_scope": {"const": "public", "readOnly": true},
+          "probe_model": {"title": "Probe model", "type": "string", "minLength": 1, "maxLength": 200},
+          "reservation_token_bounds": {"type": "object", "const": {}, "readOnly": true},
+          "model_catalog_binding": {
+            "title": "Signed Cursor read package",
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["package_id", "package_digest"],
+            "properties": {
+              "package_id": {"const": "mtc-cursor-read"},
+              "package_digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}
+            }
+          }
+        }
+      },
+      "credential_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "access_token", "expires_at"],
+        "properties": {
+          "type": {"const": "oauth"},
+          "access_token": {"type": "string", "minLength": 1, "writeOnly": true},
+          "refresh_token": {"type": "string", "writeOnly": true},
+          "expires_at": {"type": "integer"},
+          "header": {"const": "authorization"},
+          "prefix": {"const": "Bearer "},
+          "proxy_url": {"type": "string", "pattern": "^socks5h://", "maxLength": 2048, "writeOnly": true},
+          "proxy_network_scope": {"const": "private"},
+          "adapter_state": {"type": "object", "writeOnly": true}
+        }
+      },
+      "oauth_adapter": {
+        "api_version": "oauth-adapter-v1",
+        "flow_kind": "polling_pkce",
+        "polling": {
+          "login_parameters": {"mode": "login", "redirectTarget": "cli"},
+          "challenge_parameter": "challenge",
+          "session_parameter": "uuid",
+          "verifier_parameter": "verifier",
+          "pending_status": 404,
+          "access_field": "accessToken",
+          "refresh_field": "refreshToken",
+          "refresh_exchange": "bearer_empty_json",
+          "identity_fields": ["accountId", "account.id", "userId", "user.id"],
+          "opaque_ttl_seconds": 3600
+        },
+        "login_url": "https://cursor.com/loginDeepControl",
+        "poll_url": "https://api2.cursor.sh/auth/poll",
+        "refresh_url": "https://api2.cursor.sh/auth/exchange_user_api_key"
+      }
+    }],
     "upstream_read": {
       "drivers": ["cursor"],
-      "operations": ["model_catalog"]
+      "operations": ["model_catalog", "period_usage"],
+      "connect": {
+        "source_import": {
+          "contract": "source-bound-native-cursor-v1",
+          "access_field": "accessToken",
+          "refresh_field": "refreshToken",
+          "config": {"base_url": "https://api2.cursor.sh", "network_scope": "public", "reservation_token_bounds": {}}
+        },
+        "protocol": "cursor_agent",
+        "catalog_path": "/aiserver.v1.AiService/GetUsableModels",
+        "usage_path": "/aiserver.v1.DashboardService/GetCurrentPeriodUsage",
+        "plan_path": "/aiserver.v1.DashboardService/GetPlanInfo",
+        "headers": {
+          "x-ghost-mode": "true",
+          "x-cursor-client-version": "cli-2026.07.23-e383d2b",
+          "x-cursor-client-type": "cli"
+        },
+        "fields": {
+          "models": 1, "model_id": 1,
+          "plan": 1, "plan_name": 1, "plan_end": 4,
+          "period_end": 2, "usage": 3, "amounts": [2, 5], "percentages": [12, 13, 14]
+        }
+      }
     }
   }
 }
