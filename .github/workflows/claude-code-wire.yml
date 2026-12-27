@@ -1,6 +1,6 @@
 name: verify Claude Code guest
 on:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
           cargo test --locked
           ./build.sh
           sha256sum plugin.wasm plugin.json > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808
         with:
           name: claude-code-wire-review-${{ github.sha }}
           path: |

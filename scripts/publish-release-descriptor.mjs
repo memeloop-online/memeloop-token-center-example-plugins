@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 const repository = 'memeloop-online/memeloop-token-center-example-plugins';
 const workflows = {
+  'claude-code-wire': ['publish-examples.yml', 'mtc-claude-code-wire'],
   'mtc-health-intelligence': ['publish.yml', 'memeloop-token-center-health-intelligence-plugin'],
   'mtc-text-playground': ['publish-playground.yml', 'memeloop-token-center-text-playground-plugin'],
   'mtc-model-guard': ['publish-examples.yml', 'memeloop-token-center-example-model-guard'],

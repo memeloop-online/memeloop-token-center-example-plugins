@@ -7,6 +7,15 @@ import { dirname, join, resolve } from 'node:path';
 // Only this master-reviewed table selects executable inputs, paths and sources.
 // workflow_dispatch accepts its keys, never a path, command, ref or registry.
 const packages = Object.freeze({
+  'claude-code-wire': {
+    id: 'claude-code-wire', directory: 'plugin-sources/claude-code-wire',
+    source: 'ghcr.io/memeloop-online/mtc-claude-code-wire',
+    files: ['plugin.json', 'plugin.wasm', 'README.md', 'LICENSE'],
+    metadataContract: {
+      version: '1.2.0', keys: ['configuration', 'providers', 'wire_shim'], host: 'claudeProvider',
+      acceptance: 'claude_external_provider_package',
+    },
+  },
   'cursor-read': {
     id: 'mtc-cursor-read', directory: 'plugin-sources/cursor-read',
     source: 'ghcr.io/memeloop-online/mtc-cursor-read',
@@ -119,6 +128,7 @@ function hostContracts(hostDirectory) {
   assert.equal(revision, trust.host_source_revision);
   const contributions = json(join(hostDirectory, 'schemas/plugin-manifest.schema.json')).properties.contributions;
   const properties = contributions.properties;
+  const code = properties.providers?.items?.properties?.oauth_adapter?.properties?.authorization_code?.properties;
   const refresh = properties.managed_oauth_refresh?.items?.properties;
   const declaresRefresh = provider => refresh?.api_version?.const === 'managed-oauth-refresh-v1'
     && (refresh.provider_id?.const === provider || refresh.provider_id?.enum?.includes(provider));
@@ -170,11 +180,15 @@ function hostContracts(hostDirectory) {
       && properties.client_compaction.properties?.protocol?.const === 'responses_v2'
       && properties.client_compaction.properties?.summary_instruction?.type === 'string'),
     contextOnly: properties.post_auth_input?.const === 'context_only',
+    claudeProvider: Boolean(code?.legacy_credentials?.type === 'array' && code?.revocation_url?.format === 'uri'
+      && properties.wire_shim?.properties?.client_headers?.properties?.session_id?.type === 'string'
+      && properties.wire_shim?.properties?.client_headers?.properties?.forward?.type === 'array'),
   };
 }
 
 const publicationHostDirectory = () => join(process.env.RUNNER_TEMP, 'example-publication-host');
 const hostContractFlags = contracts => ({
+  CLAUDE_PROVIDER_READY: contracts.claudeProvider,
   CURSOR_READ_CONTRACT_READY: contracts.cursorRead,
   CODEX_PROVIDER_CONTRACT_READY: contracts.codexProvider,
   KIMI_PROVIDER_V13_CONTRACT_READY: contracts.kimiProviderV13,
@@ -228,6 +242,31 @@ function sourceRevision() {
 function validateManifest(item, manifest) {
   assert.equal(manifest.id, item.id);
   assert.match(manifest.version ?? '', /^\d+\.\d+\.\d+$/);
+  if (item.id === 'claude-code-wire') {
+    assert.equal(manifest.wit_version, '0.3.0');
+    assert.equal(manifest.version, item.metadataContract.version);
+    assert.deepEqual(Object.keys(manifest.contributions).sort(), item.metadataContract.keys);
+    assert.equal(manifest.wasm, 'plugin.wasm');
+    assert.deepEqual(manifest.capabilities, []);
+    assert.deepEqual(manifest.contributions.providers.map(provider => provider.id), ['anthropic-claude']);
+    const provider = manifest.contributions.providers[0];
+    assert.deepEqual(manifest.contributions.wire_shim, {
+      drivers: [provider.id], protocols: ['anthropic'],
+      client_headers: {
+        session_id: 'x-claude-code-session-id',
+        forward: ['x-claude-code-session-id', 'x-claude-code-agent-id', 'x-claude-code-parent-agent-id', 'x-claude-code-client-extension'],
+      },
+    });
+    const adapter = provider.oauth_adapter;
+    assert.equal(adapter.flow_kind, 'authorization_code_pkce');
+    assert.equal(adapter.response_mode, 'fragment_manual');
+    const code = adapter.authorization_code;
+    assert.equal(code.legacy_credentials.length, 1);
+    assert.equal(code.legacy_credentials[0].provider_driver, provider.id);
+    assert.equal(code.legacy_credentials[0].original_refresh_url, adapter.refresh_url);
+    assert.deepEqual(code.legacy_credentials[0].original_client, code.client_default);
+    return;
+  }
   assert.equal(manifest.wit_version, item.cursorCatalog ? '0.3.0' : '0.2.0');
   if (item.cursorCatalog) {
     assert.equal(manifest.version, '0.1.0');
@@ -470,8 +509,13 @@ function candidate() {
 }
 
 function publicationScope(scope, event, eligible) {
-  assert(['all-compatible', 'native-providers', 'cursor-read'].includes(scope), 'unknown example release scope');
+  assert(['all-compatible', 'native-providers', 'cursor-read', 'claude-code-wire'].includes(scope), 'unknown example release scope');
   if (scope === 'all-compatible') return eligible;
+  if (scope === 'claude-code-wire') {
+    assert.equal(event, 'workflow_dispatch', 'Claude release requires workflow_dispatch');
+    assert(eligible.includes(scope), 'The pinned host must accept Claude before signing.');
+    return [scope];
+  }
   if (scope === 'cursor-read') {
     assert.equal(event, 'workflow_dispatch', 'Cursor release requires workflow_dispatch');
     assert(eligible.includes(scope), 'The pinned host must accept Cursor before signing.');
@@ -490,6 +534,10 @@ function verifyReleaseScope() {
   // Eligibility is derived from the pinned host by review(). These inputs
   // exercise the release selector without conferring host acceptance.
   const eligible = ['preferred-account', 'kimi-provider', 'model-guard', 'codex-provider', 'codex-client'];
+  assert.throws(() => publicationScope('claude-code-wire', 'workflow_dispatch', eligible), /must accept Claude/);
+  const withClaude = [...eligible, 'claude-code-wire'];
+  assert.throws(() => publicationScope('claude-code-wire', 'pull_request', withClaude), /requires workflow_dispatch/);
+  assert.deepEqual(publicationScope('claude-code-wire', 'workflow_dispatch', withClaude), ['claude-code-wire']);
   assert.throws(() => publicationScope('cursor-read', 'workflow_dispatch', eligible), /must accept Cursor/);
   assert.throws(() => publicationScope('cursor-read', 'pull_request', [...eligible, 'cursor-read']), /requires workflow_dispatch/);
   assert.deepEqual(publicationScope('cursor-read', 'workflow_dispatch', [...eligible, 'cursor-read']), ['cursor-read']);
@@ -513,6 +561,9 @@ function review() {
   requireTrust();
   const revision = sourceRevision();
   const contracts = hostContracts(publicationHostDirectory());
+  if (contracts.claudeProvider) {
+    execFileSync('sha256sum', ['--check', join(process.env.RUNNER_TEMP, 'claude-accepted.sha256')]);
+  }
   for (const [flag, supported] of Object.entries(hostContractFlags(contracts))) {
     assert.equal(String(supported), process.env[flag]);
   }
