@@ -1,8 +1,12 @@
 name: verify playground package
 on:
   pull_request:
+    paths-ignore: &host-pins
+      - release/examples-installer-trust.json
+      - release/examples-publication-metadata.json
   push:
     branches: [master]
+    paths-ignore: *host-pins
   workflow_dispatch:
 permissions:
   contents: read
