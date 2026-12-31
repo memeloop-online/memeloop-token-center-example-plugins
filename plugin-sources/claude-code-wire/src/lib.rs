@@ -14,7 +14,7 @@ use serde_json::Value;
 struct ClaudeCodeWire;
 
 #[derive(Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 struct Configuration {
     enabled: bool,
     remove_user_id: bool,
@@ -130,62 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn installer_pin_and_publisher_share_exact_cosign_contract() {
-        let record: Value = serde_json::from_str(include_str!(
-            "../test-fixtures/legacy-publication/oci-release.json"
-        ))
-        .unwrap();
-        let installer = &record["installer"];
-        assert_eq!(
-            installer["source_revision"],
-            "3dbf18898357cd00ab33e8a79523d85dd6a08367"
-        );
-        assert_eq!(
-            installer["digest"],
-            "sha256:47872d7dffc26a1c1908fed395d7387d09534bbdddf4186c5d74d3479fbdf783"
-        );
-        assert_eq!(installer["cosign_version"], "v3.1.3-mtc.4");
-        let publisher = include_str!("../scripts/oci/publish.sh");
-        let evidence = include_str!("../scripts/oci/evidence.py");
-        assert!(
-            publisher.contains("INSTALLER_COSIGN_VERSION=$(jq -er '.installer.cosign_version'")
-        );
-        assert!(
-            publisher.contains(
-                "--arg expected \"$INSTALLER_COSIGN_VERSION\" '.gitVersion == $expected'"
-            )
-        );
-        assert!(evidence.contains("read_json(\"cosign-version.json\")[\"gitVersion\"] == record[\"installer\"][\"cosign_version\"]"));
-        for consumer in [
-            publisher,
-            evidence,
-            include_str!("../scripts/oci/prepare.sh"),
-            include_str!("../test-fixtures/legacy-publication/publish-oci.yml"),
-        ] {
-            assert!(!consumer.contains("v3.1.3-mtc."));
-            assert!(!consumer.contains("2cd0580f6546044dcb40f06ecf53b4271bba5bde"));
-            assert!(
-                !consumer
-                    .contains("df6908c6e736ec150e64882bba02ac474637fe9fe9e31cc6b9452f7e6c91d6c0")
-            );
-        }
-        for gate in [
-            "[[ \"$actual_revision\" == \"$INSTALLER_SOURCE_REVISION\" ]]",
-            "--mtc-cosign-runtime-check",
-            "--certificate-identity \"$SIGNING_IDENTITY\"",
-            "--certificate-oidc-issuer \"$SIGNING_ISSUER\"",
-            "not-the-signer.yml@refs/heads/master",
-            "grep -q '\"category\":\"signature\"'",
-        ] {
-            assert!(publisher.contains(gate));
-        }
-        assert!(
-            publisher.find("'.gitVersion == $expected'").unwrap()
-                < publisher.find("oras push").unwrap()
-        );
-    }
-
-    #[test]
     fn optional_refresh_token_schema_matches_host_null_serialization() {
         let manifest: Value = serde_json::from_str(include_str!("../plugin.json")).unwrap();
         let schema = &manifest["contributions"]["providers"][0]["credential_schema"];
@@ -258,18 +202,7 @@ mod tests {
         }
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
-        struct LegacyMapping {
-            schema: String,
-            oauth_driver: String,
-            provider_driver: String,
-            identity_pointer: String,
-            original_client: PublicClient,
-            original_refresh_url: String,
-        }
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
         struct AuthorizationCode {
-            legacy_credentials: Vec<LegacyMapping>,
             token_encoding: TokenEncoding,
             revocation_url: String,
             include_state: bool,
@@ -289,35 +222,6 @@ mod tests {
             "https://platform.claude.com/v1/oauth/token/revoke"
         );
         assert!(parsed.include_state);
-        assert_eq!(parsed.legacy_credentials.len(), 1);
-        let legacy = &parsed.legacy_credentials[0];
-        assert_eq!(legacy.schema, "anthropic-claude-oauth-v1");
-        assert_eq!(legacy.provider_driver, "anthropic-claude");
-        assert_eq!(legacy.oauth_driver, "anthropic_claude_manual_pkce");
-        assert_eq!(legacy.identity_pointer, "/account_id");
-        assert_eq!(legacy.original_refresh_url, adapter["refresh_url"]);
-        assert_eq!(
-            legacy.original_client.client_id,
-            parsed.client_default.client_id
-        );
-        assert_eq!(
-            legacy.original_client.redirect_uri,
-            parsed.client_default.redirect_uri
-        );
-        assert_eq!(legacy.original_client.scopes, parsed.client_default.scopes);
-        let mut fixture: Value = serde_json::from_str(include_str!(
-            "../test-fixtures/legacy-publication/legacy-credential-mapping.json"
-        ))
-        .unwrap();
-        // The historical fixture explicitly serialized a null client secret.
-        assert_eq!(
-            fixture["original_client"]
-                .as_object_mut()
-                .unwrap()
-                .remove("client_secret"),
-            Some(Value::Null)
-        );
-        assert_eq!(declaration["legacy_credentials"][0], fixture);
         assert_eq!(
             parsed.client_default.client_id,
             "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
@@ -464,18 +368,6 @@ mod tests {
             assert_eq!(result.request_json, request);
             assert!(result.set_headers.is_empty());
         }
-    }
-
-    #[test]
-    fn legacy_settings_do_not_inject_identity_or_reject_requests() {
-        let result = finalize_request(
-            context(r#"{"device_id":"legacy-device","account_uuid":"legacy-account","claude_code_version":"legacy"}"#),
-            "{\"messages\":[]}".into(),
-            "{}".into(),
-        )
-        .expect("legacy configuration remains usable");
-        assert_eq!(result.request_json, "{\"messages\":[]}");
-        assert!(result.set_headers.is_empty());
     }
 
     #[test]

@@ -12,7 +12,7 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-claude-code-wire',
     files: ['plugin.json', 'plugin.wasm', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.2.0', keys: ['configuration', 'providers', 'wire_shim'], host: 'claudeProvider',
+      version: '1.3.0', keys: ['configuration', 'providers', 'wire_shim'], host: 'claudeProvider',
       acceptance: 'claude_external_provider_package',
     },
   },
@@ -186,7 +186,7 @@ function hostContracts(hostDirectory) {
       && properties.client_compaction.properties?.protocol?.const === 'responses_v2'
       && properties.client_compaction.properties?.summary_instruction?.type === 'string'),
     contextOnly: properties.post_auth_input?.const === 'context_only',
-    claudeProvider: Boolean(code?.legacy_credentials?.type === 'array' && code?.revocation_url?.format === 'uri'
+    claudeProvider: Boolean(code?.revocation_url?.format === 'uri'
       && properties.wire_shim?.properties?.client_headers?.properties?.session_id?.type === 'string'
       && properties.wire_shim?.properties?.client_headers?.properties?.forward?.type === 'array'),
   };
@@ -268,10 +268,7 @@ function validateManifest(item, manifest) {
     assert.equal(adapter.flow_kind, 'authorization_code_pkce');
     assert.equal(adapter.response_mode, 'fragment_manual');
     const code = adapter.authorization_code;
-    assert.equal(code.legacy_credentials.length, 1);
-    assert.equal(code.legacy_credentials[0].provider_driver, provider.id);
-    assert.equal(code.legacy_credentials[0].original_refresh_url, adapter.refresh_url);
-    assert.deepEqual(code.legacy_credentials[0].original_client, code.client_default);
+    assert.equal(new URL(code.revocation_url).origin, new URL(adapter.refresh_url).origin);
     return;
   }
   assert.equal(manifest.wit_version, item.cursorCatalog ? '0.3.0' : '0.2.0');
