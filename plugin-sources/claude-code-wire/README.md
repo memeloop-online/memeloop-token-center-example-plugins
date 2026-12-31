@@ -17,14 +17,12 @@ Both options default to `true`:
 | `enabled` | Enable request privacy processing. Disable for exact pass-through. |
 | `remove_user_id` | Remove `metadata.user_id`. Disable when the client explicitly requires that field. |
 
-Legacy fingerprint configuration is ignored; it never causes identity injection. The component no longer rejects every request. Malformed JSON configuration or request bodies return a generic error without echoing input.
+Unknown configuration fields and malformed JSON return a generic error without echoing input.
 
 ## Login and installation
 
-Version 1.2.0 contributes `anthropic-claude` for a user's own Claude Code subscription.
-Use a host without the built-in driver and with the matching signed legacy credential
-and revocation contracts. The existing driver ID keeps native accounts and routes
-intact. The host handles manual PKCE, identity checks, refresh, model pagination
+Version 1.3.0 contributes `anthropic-claude` for a user's own Claude Code subscription.
+Connect accounts using the plugin's OAuth flow. The host handles manual PKCE, identity checks, refresh, revocation, model pagination
 and Responses translation through Anthropic Messages. Anthropic receives inference
 content; removing `metadata.user_id` does not guarantee zero leakage.
 
