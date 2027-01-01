@@ -58,7 +58,7 @@ const packages = Object.freeze({
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
       version: '1.4.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'kimiProviderV14',
-      acceptance: 'kimi_provider_v13_metadata_loads_in_official_host',
+      acceptance: 'kimi_provider_v14_metadata_loads_in_official_host',
     },
   },
   'codex-client': {
