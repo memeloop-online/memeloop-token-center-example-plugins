@@ -1,6 +1,11 @@
 # Kimi provider
 
-Version 1.3 adds a signed `quota_windows` mapping to the forwarding profile.
+Version 1.4 supplies `model_catalog` for both supported coding protocols.
+Model IDs, context sizes and output limits come from the account's pinned
+package. Update the host and installer before activating this digest. An
+unavailable catalog leaves the last successful snapshot marked stale.
+
+The forwarding profile also supplies a signed `quota_windows` mapping.
 The host reads the existing [Kimi Code usage response](https://github.com/MoonshotAI/kimi-cli/blob/main/src/kimi_cli/ui/shell/usage.py)
 locally: `usage` defaults to a week and `limits` entries can carry `detail`
 and window metadata. A duration of 300 with no unit retains the five-hour

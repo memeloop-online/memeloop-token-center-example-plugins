@@ -57,7 +57,7 @@ const packages = Object.freeze({
     source: 'ghcr.io/memeloop-online/mtc-kimi-provider',
     files: ['plugin.json', 'README.md', 'LICENSE'],
     metadataContract: {
-      version: '1.3.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'kimiProviderV13',
+      version: '1.4.0', keys: ['managed_oauth_refresh', 'provider_forward'], host: 'kimiProviderV14',
       acceptance: 'kimi_provider_v13_metadata_loads_in_official_host',
     },
   },
@@ -168,7 +168,10 @@ function hostContracts(hostDirectory) {
       && forward?.api_version?.const === 'provider-forward-v1'
       && forward.method?.const === 'post' && forward.path?.const === 'host'
       && forward.decision?.const === 'forward' && forward.headers?.type === 'object'),
-    kimiProviderV13: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
+    kimiProviderV14: Boolean(declaresRefresh('kimi-oauth') && kimiOwnForward
+      && forward?.model_catalog?.type === 'array'
+      && forward.model_catalog.items?.additionalProperties === false
+      && ['id', 'context_window', 'max_output_tokens'].every(key => forward.model_catalog.items.required?.includes(key))
       && forward?.quota_windows?.additionalProperties === false
       && ['summary', 'windows', 'detail', 'summary_seconds', 'duration_unit_seconds', 'account_wide_totals', 'total_labels', 'calendar_month_labels']
         .every(key => forward.quota_windows.required?.includes(key))
@@ -197,7 +200,7 @@ const hostContractFlags = contracts => ({
   CLAUDE_PROVIDER_READY: contracts.claudeProvider,
   CURSOR_READ_CONTRACT_READY: contracts.cursorRead,
   CODEX_PROVIDER_CONTRACT_READY: contracts.codexProvider,
-  KIMI_PROVIDER_V13_CONTRACT_READY: contracts.kimiProviderV13,
+  KIMI_PROVIDER_V14_CONTRACT_READY: contracts.kimiProviderV14,
   CODEX_CLIENT_COMPACTION_CONTRACT_READY: contracts.codexClient,
   POST_AUTH_CONTEXT_ONLY_READY: contracts.contextOnly,
 });
@@ -389,6 +392,10 @@ function validateManifest(item, manifest) {
           'user-agent': 'memeloop-token-center/0.1.6', 'x-msh-platform': 'MemeLoop', 'x-msh-version': '0.1.6',
           'x-msh-device-name': 'memeloop-token-center', 'x-msh-device-model': 'Linux',
         },
+        model_catalog: [
+          'kimi-k2.7-code', 'kimi-k2.7-code-highspeed', 'kimi-k3',
+          'kimi-k3-256k', 'kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed',
+        ].map(id => ({ id, context_window: id === 'kimi-k3' ? 1048576 : 262144, max_output_tokens: 65536 })),
         quota_windows: {
           summary: 'usage', windows: 'limits', detail: 'detail',
           summary_seconds: 604800, duration_unit_seconds: 60, account_wide_totals: true,
