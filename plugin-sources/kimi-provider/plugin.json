@@ -1,6 +1,6 @@
 {
   "id": "kimi-provider",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "wit_version": "0.2.0",
   "wasm": null,
   "contributions": {
@@ -28,6 +28,14 @@
         "x-msh-device-name": "memeloop-token-center",
         "x-msh-device-model": "Linux"
       },
+      "model_catalog": [
+        {"id": "kimi-k2.7-code", "context_window": 262144, "max_output_tokens": 65536},
+        {"id": "kimi-k2.7-code-highspeed", "context_window": 262144, "max_output_tokens": 65536},
+        {"id": "kimi-k3", "context_window": 1048576, "max_output_tokens": 65536},
+        {"id": "kimi-k3-256k", "context_window": 262144, "max_output_tokens": 65536},
+        {"id": "kimi-k3.1-pro", "context_window": 262144, "max_output_tokens": 65536},
+        {"id": "kimi-k3.1-pro-highspeed", "context_window": 262144, "max_output_tokens": 65536}
+      ],
       "quota_windows": {
         "summary": "usage",
         "windows": "limits",
